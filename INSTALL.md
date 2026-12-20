@@ -25,7 +25,8 @@ spicetify apply
 - ставит Spicetify с закреплённого и проверяемого по SHA-256 официального установщика (резерв — winget);
 - бэкапит конфиг, прописывает `spotify_path`, `prefs_path` и `extensions`, удаляет из конфигурации и каталога старые отдельные `AntiCensorBadges.js` и `AntiCensorVolume.js`;
 - сначала проверяет SHA-256 готового расширения, затем сохраняет предыдущую версию и устанавливает новую;
-- выполняет `spicetify apply` и запускает Spotify.
+- при наличии исходных пакетов Spotify выполняет `spicetify auto`, чтобы проверить версию резервной копии и обновить её при необходимости. Для уже модифицированного клиента выполняет `spicetify apply`;
+- запускает Spotify один раз после применения. При ошибке применения восстанавливает конфиг и предыдущий файл расширения. Изменения в самом клиенте Spicetify могут потребовать отдельного восстановления.
 
 Нужны Windows 10/11 x64 и интернет. Установщик работает от текущего пользователя без обязательного UAC. Конфиг сохраняется в `config-xpui.ini.bak-installer`; повторный запуск создаёт отдельную копию с меткой времени.
 
@@ -98,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Откат
 
-Удалите `AntiCensor.js` из `%LOCALAPPDATA%\spicetify\Extensions`, уберите его из `extensions` в конфиге и выполните `spicetify apply`. Вернуть конфиг из бэкапа: `config-xpui.ini.bak-installer`.
+Удалите `AntiCensor.js` из каталога `Extensions` рядом с конфигом `spicetify -c`, уберите его из `extensions` в конфиге и выполните `spicetify apply`. Вернуть конфиг из бэкапа: `config-xpui.ini.bak-installer`.
 
 ## Если что-то сломалось
 

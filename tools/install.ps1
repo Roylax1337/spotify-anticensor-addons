@@ -19,9 +19,9 @@ $extensionCommit = 'e8ac1fc5ed7aca01e38569d159e587e6a790c7b0'
 $extensionHash = '0E1F46F125EE1C26D16CE7567D2BF275857A48540068C61D52F6258F5C6CA7C0'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
-$target = Join-Path $spicetifyDir 'Extensions'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
-$ini = Join-Path $env:APPDATA 'spicetify\config-xpui.ini'
+$configDir = if ($env:SPICETIFY_CONFIG) { $env:SPICETIFY_CONFIG } else { Join-Path $env:APPDATA 'spicetify' }
+$ini = Join-Path $configDir 'config-xpui.ini'
 
 trap { Write-Host ("!! " + $_.Exception.Message) -ForegroundColor Red; if (-not $NoPause) { Read-Host 'Enter — закрыть' }; exit 1 }
 
@@ -29,7 +29,21 @@ function Say($t) { Write-Host "== $t" -ForegroundColor Cyan }
 function Warn($t) { Write-Host "!! $t" -ForegroundColor Yellow }
 function Die($t) { Write-Host "!! $t" -ForegroundColor Red; if (-not $NoPause) { Read-Host 'Enter — закрыть' }; exit 1 }
 
+function Get-ConfiguredPath([string]$key) {
+  if (-not (Test-Path -LiteralPath $ini -PathType Leaf)) { return }
+  foreach ($line in [IO.File]::ReadAllLines($ini)) {
+    if ($line -match "^\s*$key\s*=\s*(.+?)\s*$") {
+      return [Environment]::ExpandEnvironmentVariables($Matches[1].Trim('"'))
+    }
+  }
+}
+
 function Find-Spotify {
+  $configured = Get-ConfiguredPath 'spotify_path'
+  if ($configured -and $configured -notmatch '\\WindowsApps\\') {
+    $exe = Join-Path $configured 'Spotify.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+  }
   foreach ($p in @(
       (Join-Path $env:APPDATA 'Spotify\Spotify.exe'),
       (Join-Path $env:PROGRAMFILES 'Spotify\Spotify.exe'),
@@ -92,14 +106,20 @@ if ($spot) {
 }
 
 # --- первый запуск Spotify, чтобы появились файлы клиента ---
-$needRun = $spot -and -not (Test-Path (Join-Path $env:APPDATA 'Spotify\Apps'))
-if ($needRun) {
-  Say 'Первый запуск Spotify…'
-  if ($spot) { Start-Process $spot }
-  for ($i = 0; $i -lt 60; $i++) {
-    if (Test-Path (Join-Path $env:APPDATA 'Spotify\Apps')) { break }
-    Start-Sleep -Seconds 2
-  }
+$spotDir = if ($spot) { Split-Path -Parent $spot } else { Join-Path $env:APPDATA 'Spotify' }
+$apps = Join-Path $spotDir 'Apps'
+$prefs = Get-ConfiguredPath 'prefs_path'
+if (-not $prefs -or -not (Test-Path -LiteralPath $prefs -PathType Leaf)) {
+  $prefs = Join-Path $env:APPDATA 'Spotify\prefs'
+}
+function Test-ClientReady {
+  return (Test-Path -LiteralPath $apps -PathType Container) -and (Test-Path -LiteralPath $prefs -PathType Leaf)
+}
+if ($spot -and -not (Test-ClientReady)) {
+  Say 'Ожидаю файлы клиента. Если Spotify попросит, войдите в аккаунт.'
+  if (-not (Get-Process Spotify -ErrorAction SilentlyContinue)) { Start-Process $spot }
+  for ($i = 0; $i -lt 60 -and -not (Test-ClientReady); $i++) { Start-Sleep -Seconds 2 }
+  if (-not (Test-ClientReady)) { Die 'Не найдены Apps или prefs. Откройте Spotify, войдите и повторите установку.' }
 }
 
 # --- Spicetify ---
@@ -141,11 +161,10 @@ if (Test-Path $spicetify) {
 }
 
 $env:Path = "$spicetifyDir;$env:Path"
-$activeIni = & $spicetify -c
-if ($LASTEXITCODE -eq 0 -and $activeIni -and (Test-Path -LiteralPath $activeIni -PathType Leaf)) {
-  $ini = $activeIni
-  $target = Join-Path (Split-Path -Parent $ini) 'Extensions'
-}
+$activeIni = & $spicetify -c | Where-Object { $_ -match 'config-xpui\.ini$' } | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0) { Die 'Spicetify не смог определить путь к настройкам.' }
+if ($activeIni -and [IO.Path]::IsPathRooted($activeIni)) { $ini = $activeIni }
+$target = Join-Path (Split-Path -Parent $ini) 'Extensions'
 
 function Set-Ini([string]$section, [string]$key, [string]$value) {
   $lines = if (Test-Path $ini) { [IO.File]::ReadAllLines($ini) } else { @() }
@@ -180,67 +199,72 @@ function Set-Ini([string]$section, [string]$key, [string]$value) {
   [IO.File]::WriteAllLines($ini, $output.ToArray(), [Text.UTF8Encoding]::new($false))
 }
 
-# Создаём бэкап Spicetify до замены папок, конфига и расширений.
-Say 'Готовлю Spicetify…'
-Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Seconds 3
-if (-not (Test-Path (Join-Path (Split-Path -Parent $ini) 'Backup\xpui.spa'))) {
-  & $spicetify --bypass-admin backup
-  if ($LASTEXITCODE -ne 0) { Die 'Не удалось создать резервную копию Spicetify.' }
+# Spicetify auto checks backup versions on stock/mixed installs. On an
+# already patched client it skips apply, so explicitly apply in that case.
+$command = 'apply'
+if (-not $NoApply) {
+  Say 'Готовлю Spicetify…'
+  Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Seconds 3
+  if (Get-ChildItem -LiteralPath $apps -File -Filter '*.spa' | Select-Object -First 1) {
+    $command = 'auto'
+  }
 }
 
 # --- установка проверенной сборки ---
 $iniExisted = Test-Path $ini
 New-Item -ItemType Directory -Force (Split-Path -Parent $ini) | Out-Null
-if (-not $iniExisted) {
-  [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
-}
 $backup = $null
 if ($iniExisted) {
   $backup = "$ini.bak-installer"
   if (Test-Path $backup) { $backup = "$ini.bak-installer-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')" }
-  Copy-Item $ini $backup
+  Copy-Item -LiteralPath $ini $backup
 }
-$spotDir = if ($spot) { Split-Path -Parent $spot } else { Join-Path $env:APPDATA 'Spotify' }
-Set-Ini 'Setting' 'spotify_path' $spotDir
-Set-Ini 'Setting' 'prefs_path' (Join-Path $env:APPDATA 'Spotify\prefs')
-$want = @('AntiCensor.js')
-$current = @()
-if (Test-Path $ini) {
-  $line = (Select-String -Path $ini -Pattern '^\s*extensions\s*=' | Select-Object -First 1).Line
-  if ($line) { $current = ($line -replace '^\s*extensions\s*=', '').Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
-}
-$current = @($want + @($current | Where-Object { $_ -notin @('AntiCensorBadges.js', 'AntiCensorVolume.js') }) | Select-Object -Unique)
-Set-Ini 'AdditionalOptions' 'extensions' ($current -join '|')
-Say "Расширения в конфиге: $($current -join '|')"
-
 New-Item -ItemType Directory -Force $target | Out-Null
 $installedExtension = Join-Path $target 'AntiCensor.js'
-$extensionBackup = "$installedExtension.bak-installer"
-if (Test-Path $installedExtension) { Copy-Item $installedExtension $extensionBackup -Force }
-Copy-Item -LiteralPath $bundle -Destination $installedExtension -Force
-if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
-if (-not $NoApply) {
-  Say 'Применяю патчи Spicetify…'
-  & $spicetify --bypass-admin apply
-  if ($LASTEXITCODE -ne 0) {
-    if (Test-Path $extensionBackup) { Move-Item $extensionBackup $installedExtension -Force }
-    else { Remove-Item $installedExtension -Force -ErrorAction SilentlyContinue }
-    if ($backup -and (Test-Path $backup)) { Copy-Item $backup $ini -Force }
-    elseif (-not $iniExisted) { Remove-Item $ini -Force -ErrorAction SilentlyContinue }
-    Die "spicetify apply завершился с ошибкой ($LASTEXITCODE); предыдущая конфигурация восстановлена."
+$extensionBackup = "$installedExtension.bak-$([Guid]::NewGuid().ToString('N'))"
+if (Test-Path -LiteralPath $installedExtension) { Copy-Item -LiteralPath $installedExtension $extensionBackup -Force }
+try {
+  Copy-Item -LiteralPath $bundle -Destination $installedExtension -Force
+  if (-not $iniExisted) {
+    [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
   }
+  Set-Ini 'Setting' 'spotify_path' $spotDir
+  Set-Ini 'Setting' 'prefs_path' $prefs
+  $want = @('AntiCensor.js')
+  $current = @()
+  if (Test-Path $ini) {
+    $line = (Select-String -LiteralPath $ini -Pattern '^\s*extensions\s*=' | Select-Object -First 1).Line
+    if ($line) { $current = ($line -replace '^\s*extensions\s*=', '').Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
+  }
+  $current = @($want + @($current | Where-Object { $_ -notin @('AntiCensor.js', 'AntiCensorBadges.js', 'AntiCensorVolume.js') }) | Select-Object -Unique)
+  Set-Ini 'AdditionalOptions' 'extensions' ($current -join '|')
+  Say "Расширения в конфиге: $($current -join '|')"
+  if (-not $NoApply) {
+    Say "Применяю расширение (spicetify $command)…"
+    & $spicetify --bypass-admin --no-restart $command
+    if ($LASTEXITCODE -ne 0) { throw "Ошибка spicetify $command ($LASTEXITCODE)." }
+  }
+} catch {
+  $reason = $_.Exception.Message
+  if ($backup) { Copy-Item -LiteralPath $backup -Destination $ini -Force }
+  elseif (Test-Path -LiteralPath $ini) { Remove-Item -LiteralPath $ini -Force }
+  if (Test-Path -LiteralPath $extensionBackup) {
+    Move-Item -LiteralPath $extensionBackup -Destination $installedExtension -Force
+  } elseif (Test-Path -LiteralPath $installedExtension) {
+    Remove-Item -LiteralPath $installedExtension -Force
+  }
+  Die "$reason Конфиг и файл расширения возвращены в исходное состояние."
+} finally {
+  if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
 }
-Remove-Item $extensionBackup -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $extensionBackup -Force -ErrorAction SilentlyContinue
 
 # Remove legacy add-ons only after the replacement built and was copied successfully.
 foreach ($old in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {
   $oldPath = Join-Path $target $old
   if (Test-Path $oldPath) { Remove-Item $oldPath -Force }
 }
-
-Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Seconds 2
 
 # --- база обновляется сама при запуске, ручных действий не нужно ---
 Say 'Готово.'
