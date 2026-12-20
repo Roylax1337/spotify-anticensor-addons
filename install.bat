@@ -3,10 +3,10 @@ chcp 65001 >nul
 title AntiCensor Add-ons
 setlocal
 set "TMPDIR="
-set "EXPECTED_SHA256=E57F2B7A4EA0DF645E7618C2B561063F6E17D113BF23913DF3D86F2B276F0EF6"
+set "EXPECTED_SHA256=FDBF0545DBACC3EF5E7EF134A7393B4EF35BBD772410E71B0C3225D9F75BD39E"
 set "PS1=%~dp0tools\install.ps1"
 if exist "%PS1%" goto verify
-set "URL=https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/f8f11b20bfefa48d1d69474e4a4c2a4dfd2d27db/tools/install.ps1"
+set "URL=https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/7d9b2c26da89e1ecfd913b3e502ce53b585508d3/tools/install.ps1"
 set "AC_INSTALL_DIR=%TEMP%\ac-install-%RANDOM%-%RANDOM%"
 set "PS1=%AC_INSTALL_DIR%\install.ps1"
 mkdir "%AC_INSTALL_DIR%" >nul 2>&1
