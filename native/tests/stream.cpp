@@ -1,0 +1,50 @@
+#undef NDEBUG
+#include "StereoStream.h"
+#include <cassert>
+#include <cmath>
+#include <stdexcept>
+
+static void check(unsigned rate) {
+    constexpr unsigned n = 480;
+    std::vector<int16_t> pcm(rate * 2);
+    unsigned seed = 41;
+    for (auto& sample : pcm) {
+        seed = 1664525u * seed + 1013904223u;
+        sample = static_cast<int16_t>(seed >> 16);
+    }
+    StereoStream stream(pcm, rate);
+    std::vector<float> audio(2*n);
+    const auto silence = audio;
+    assert(!stream.process(audio.data(), n) && audio == silence);
+    stream.reset(0);
+    // The replacement starts 317 frames earlier than the player estimate.
+    unsigned start = 317;
+    for (int block = 0; block < 4; ++block, start += n) {
+        for (unsigned i = 0; i < audio.size(); ++i)
+            audio[i] = pcm[2*start+i] / 65536.f;
+        const auto original = audio;
+        assert(stream.process(audio.data(), n) == (block == 3));
+        if (block < 3) assert(audio == original);
+    }
+    assert(stream.position() == start);
+    // A censored section differs after lock. Verify both channels and gain.
+    audio = silence;
+    assert(stream.process(audio.data(), n));
+    for (unsigned i = 0; i < audio.size(); ++i)
+        assert(std::fabs(audio[i] - pcm[2*start+i] / 65536.f) < 1e-5f);
+    assert(!stream.process(nullptr, 0));
+    audio = silence;
+    assert(!stream.process(audio.data(), n) && audio == silence);
+    stream.reset(rate / 2);
+    assert(!stream.process(audio.data(), n) && audio == silence);
+    assert(!stream.process(audio.data(), StereoStream::maxFrames + 1));
+}
+
+int main() {
+    check(44100);
+    check(48000);
+    try {
+        StereoStream invalid(std::vector<int16_t>(480), 96000);
+        assert(false);
+    } catch (const std::invalid_argument&) {}
+}

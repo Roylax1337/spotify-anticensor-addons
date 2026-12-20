@@ -1,0 +1,25 @@
+#pragma once
+#include "EACSync.h"
+#include <vector>
+
+// Single audio thread. Construct and index the replacement off the render path.
+class StereoStream {
+public:
+    static constexpr unsigned maxFrames = 8192;
+    StereoStream(std::vector<int16_t> stereo, unsigned rate);
+    StereoStream(const StereoStream&) = delete;
+    StereoStream& operator=(const StereoStream&) = delete;
+
+    // Reset on seek, pause, discontinuity or when returning from bypass.
+    void reset(int64_t frame) noexcept;
+    // Interleaved float stereo at the constructor rate. On false, leave the
+    // input untouched. The host supplies a fresh position after invalid input.
+    bool process(float* audio, unsigned frames) noexcept;
+    int64_t position() const noexcept { return sync.cursor; }
+
+private:
+    const std::vector<int16_t> pcm;
+    std::vector<uint32_t> marks;
+    EACSync sync{};
+    float left[maxFrames], right[maxFrames];
+};
