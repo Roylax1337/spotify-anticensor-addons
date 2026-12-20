@@ -5,6 +5,7 @@ param(
   [switch]$SkipSpotify,
   [switch]$SkipSpicetify,
   [switch]$NoLaunch,
+  [switch]$NoStartup,
   [switch]$NoApply,
   [switch]$NoPause,
   [string]$Repo = 'Roylax1337/spotify-anticensor-addons'
@@ -15,8 +16,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$extensionCommit = 'e8ac1fc5ed7aca01e38569d159e587e6a790c7b0'
-$extensionHash = '0E1F46F125EE1C26D16CE7567D2BF275857A48540068C61D52F6258F5C6CA7C0'
+$extensionCommit = 'c4613a6d086e6a3268fb7fbd4cd89e27c7e09791'
+$extensionHash = '2989EA339F589FD7F3F32A5A9C04B28CEACD4904DF37A1F089B68003E1C2F018'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
@@ -58,7 +59,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битна�
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 # Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
-Say 'Проверяю AntiCensor 2.0…'
+Say 'Проверяю AntiCensor 2.1…'
 $bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
 $download = $null
 if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
@@ -68,6 +69,56 @@ if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
 }
 if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $extensionHash) {
   Die 'Контрольная сумма AntiCensor.js не совпадает. Скачайте актуальный install.bat отдельно.'
+}
+
+$syncHash = 'DEBB80D037495839C0FDF6AE5FAA8E179E8952974BF9F73E383726DECB7E43AF'
+$syncRoot = Join-Path $env:LOCALAPPDATA 'AntiCensorSync'
+$syncExe = Join-Path $syncRoot 'AntiCensorSync.exe'
+$pairFile = Join-Path $syncRoot 'pair.txt'
+$syncBundle = Join-Path $PSScriptRoot '..\native\windows\AntiCensorSync.exe'
+$syncDownload = $null
+$startupLink = $null
+if ($env:OS -eq 'Windows_NT') {
+  $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
+  if ($build -lt 20348) { Die 'Для сверки по звуку нужна Windows 11 (сборка 20348+). Установка остановлена до изменения Spotify.' }
+}
+if (-not $NoStartup) {
+  $startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'AntiCensor Sync.lnk'
+  Say 'AntiCensor Sync будет запускаться при входе в Windows. Отключить можно в «Автозагрузке».'
+}
+if (-not (Test-Path -LiteralPath $syncBundle -PathType Leaf)) {
+  $syncDownload = Join-Path $env:TEMP ('AntiCensorSync-' + [Guid]::NewGuid().ToString('N') + '.exe')
+  $syncBundle = $syncDownload
+  Invoke-WebRequest "https://raw.githubusercontent.com/$Repo/$extensionCommit/native/windows/AntiCensorSync.exe" -OutFile $syncBundle -UseBasicParsing
+}
+if ((Get-FileHash -LiteralPath $syncBundle -Algorithm SHA256).Hash -ne $syncHash) {
+  Die 'Не совпадает SHA-256 модуля AntiCensor Sync.'
+}
+$pair = [Guid]::NewGuid().ToString('N')
+if (Test-Path -LiteralPath $pairFile) {
+  $pair = [IO.File]::ReadAllText($pairFile).Trim()
+  if ($pair -cnotmatch '^[0-9a-f]{32}$') { Die 'Повреждён файл связи AntiCensor Sync.' }
+}
+$pairedJS = [IO.File]::ReadAllText($bundle)
+if (-not $pairedJS.Contains('__AC_WINDOWS_PAIR__')) { Die 'Расширение не поддерживает AntiCensor Sync.' }
+$pairedJS = $pairedJS.Replace('__AC_WINDOWS_PAIR__', $pair)
+function Start-Sync {
+  $process = Start-Process -FilePath $syncExe -PassThru
+  try {
+    [Net.ServicePointManager]::Expect100Continue = $false
+    for ($i=0; $i -lt 20; $i++) {
+      Start-Sleep -Milliseconds 180
+      if ($process.HasExited) { throw "Модуль завершился с кодом $($process.ExitCode)." }
+      try {
+        $reply = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:43817/v1' -Method Post -ContentType 'text/plain' -TimeoutSec 2 -Headers @{Origin='https://xpui.app.spotify.com'} -Body "$pair 1 1 - - 0 0 0"
+        if ($reply.Content -eq 'idle') { return $process }
+      } catch { continue }
+    }
+    throw 'AntiCensor Sync не ответил на локальную проверку.'
+  } catch {
+    if (-not $process.HasExited) { $process.Kill() }
+    throw
+  }
 }
 
 # --- Spotify ---
@@ -224,8 +275,33 @@ New-Item -ItemType Directory -Force $target | Out-Null
 $installedExtension = Join-Path $target 'AntiCensor.js'
 $extensionBackup = "$installedExtension.bak-$([Guid]::NewGuid().ToString('N'))"
 if (Test-Path -LiteralPath $installedExtension) { Copy-Item -LiteralPath $installedExtension $extensionBackup -Force }
+$oldSync = Get-Process -Name AntiCensorSync -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $syncExe }
+$syncBackup = "$syncExe.bak-$([Guid]::NewGuid().ToString('N'))"
+$syncProcess = $null
+$staged = $false
+$createdLink = $false
+$newPair = -not (Test-Path -LiteralPath $pairFile)
 try {
-  Copy-Item -LiteralPath $bundle -Destination $installedExtension -Force
+  New-Item -ItemType Directory -Force $syncRoot | Out-Null
+  foreach ($old in $oldSync) { $old.Kill(); $old.WaitForExit() }
+  if (Test-Path -LiteralPath $syncExe) { Move-Item -LiteralPath $syncExe -Destination $syncBackup }
+  $staged = $true
+  Copy-Item -LiteralPath $syncBundle -Destination $syncExe
+  if ((Get-FileHash -LiteralPath $syncExe -Algorithm SHA256).Hash -ne $syncHash) { throw 'Ошибка копирования AntiCensor Sync.' }
+  if ($newPair) { [IO.File]::WriteAllText($pairFile,$pair,[Text.Encoding]::ASCII) }
+  if (-not $NoLaunch) {
+    $syncProcess = Start-Sync
+    Say 'AntiCensor Sync отвечает. Локальная связь проверена.'
+  }
+  if ($startupLink -and -not (Test-Path -LiteralPath $startupLink)) {
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($startupLink)
+    $shortcut.TargetPath = $syncExe
+    $shortcut.WorkingDirectory = $syncRoot
+    $shortcut.Description = 'Сверка звука Spotify и замен AntiCensor'
+    $shortcut.Save()
+    $createdLink = $true
+  }
+  [IO.File]::WriteAllText($installedExtension,$pairedJS,[Text.UTF8Encoding]::new($false))
   if (-not $iniExisted) {
     [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
   }
@@ -247,6 +323,13 @@ try {
   }
 } catch {
   $reason = $_.Exception.Message
+  if ($syncProcess -and -not $syncProcess.HasExited) { $syncProcess.Kill(); $syncProcess.WaitForExit() }
+  if ($createdLink) { Remove-Item -LiteralPath $startupLink -Force }
+  if ($staged) {
+    if (Test-Path -LiteralPath $syncExe) { Remove-Item -LiteralPath $syncExe -Force }
+    if (Test-Path -LiteralPath $syncBackup) { Move-Item -LiteralPath $syncBackup -Destination $syncExe }
+    if ($newPair) { Remove-Item -LiteralPath $pairFile -Force -ErrorAction SilentlyContinue }
+  }
   if ($backup) { Copy-Item -LiteralPath $backup -Destination $ini -Force }
   elseif (Test-Path -LiteralPath $ini) { Remove-Item -LiteralPath $ini -Force }
   if (Test-Path -LiteralPath $extensionBackup) {
@@ -254,11 +337,14 @@ try {
   } elseif (Test-Path -LiteralPath $installedExtension) {
     Remove-Item -LiteralPath $installedExtension -Force
   }
+  if ($oldSync -and (Test-Path -LiteralPath $syncExe)) { Start-Process -FilePath $syncExe }
   Die "$reason Конфиг и файл расширения возвращены в исходное состояние."
 } finally {
+  if ($syncDownload) { Remove-Item -LiteralPath $syncDownload -Force -ErrorAction SilentlyContinue }
   if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
 }
 Remove-Item -LiteralPath $extensionBackup -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $syncBackup -Force -ErrorAction SilentlyContinue
 
 # Remove legacy add-ons only after the replacement built and was copied successfully.
 foreach ($old in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {

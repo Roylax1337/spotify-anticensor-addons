@@ -808,8 +808,16 @@ Move-Item -LiteralPath $tempExt -Destination $ext -Force
 if ($NoInstall) { "done: $($rows.Count) entries (no install)"; return }
 if (-not (Test-Path $spicetify)) { throw 'Spicetify not found' }
 
+$configFile = & $spicetify -c | Where-Object { $_ -match 'config-xpui\.ini$' } | Select-Object -Last 1
+if ($configFile) { $target = Join-Path (Split-Path -Parent $configFile) 'Extensions' }
 New-Item -ItemType Directory -Force $target | Out-Null
-Copy-Item $ext (Join-Path $target 'AntiCensor.js') -Force
+$pairFile = Join-Path $env:LOCALAPPDATA 'AntiCensorSync\pair.txt'
+if (Test-Path -LiteralPath $pairFile) {
+  $pair = [IO.File]::ReadAllText($pairFile).Trim()
+  if ($pair -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid AntiCensor Sync pairing' }
+  $js = $js.Replace('__AC_WINDOWS_PAIR__', $pair)
+}
+[IO.File]::WriteAllText((Join-Path $target 'AntiCensor.js'), $js, [Text.UTF8Encoding]::new($false))
 if (-not $NoApply) {
   & $spicetify --bypass-admin apply
   if ($LASTEXITCODE -ne 0) { throw "spicetify apply failed with exit code $LASTEXITCODE" }

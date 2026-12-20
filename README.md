@@ -1,14 +1,14 @@
 # AntiCensor Add-ons для Spotify
 
-**AntiCensor 2.0 для Spotify Desktop** · [Скачать установщик Windows](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) · [Скачать расширение](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/extensions/AntiCensor.js)
+**AntiCensor 2.1 для Windows 11 x64** · [Установщик](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) · [Как работает сверка](native/README.md)
 
-Одно расширение Spicetify для Windows и macOS. Запустите трек с меткой **E**. Пока версия без цензуры загружается, звучит Spotify. Нажмите **E** возле кнопки воспроизведения для переключения или откройте **AntiCensor** в меню профиля.
+Установка в один запуск. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
 
-В окне AntiCensor можно отключить автоподмену, исключить текущую песню и сдвинуть позицию замены на ±5 секунд с шагом 50 мс. Положительный сдвиг пропускает часть начала замены. Нажатие на значение сбрасывает поправку. Выбор сохраняется на этом устройстве.
+В режиме **Сверять по звуку** используется алгоритм EACSync из [EeveeAntiCensor для iOS](https://github.com/Roylax1337/EeveeAntiCensor). Сначала звучит Spotify. Когда модуль находит совпадающий фрагмент, расширение приглушает оригинал и модуль выводит замену на то же устройство через WASAPI. После перемотки совпадение проверяется заново. При отсутствии совпадения звучит Spotify.
 
-В отличие от [версии для iOS](https://github.com/Roylax1337/EeveeAntiCensor), расширение сверяет позицию по таймеру плеера. Исходный PCM недоступен через Spicetify. Нативное ядро из `native/` в установку не входит. Для корректной работы слушайте на этом компьютере, со скоростью 1× и без кроссфейда.
+На iOS сэмплы меняются внутри плеера. На Windows используется отдельный поток вывода, поэтому при переключении возможна задержка. Слушайте на этом компьютере через стандартное устройство, со скоростью 1× и без кроссфейда. В меню профиля → **AntiCensor** доступны режимы, исключения и состояние подмены. Кнопка **E** рядом с воспроизведением переключает версию.
 
-[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![iOS](https://img.shields.io/badge/platform-iOS-EeveeAntiCensor-111111)](https://github.com/Roylax1337/EeveeAntiCensor) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
+[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка) [![iOS](https://img.shields.io/badge/platform-iOS-EeveeAntiCensor-111111)](https://github.com/Roylax1337/EeveeAntiCensor) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
 
 ![AntiCensor Add-ons](docs/hero.jpg)
 
@@ -18,6 +18,7 @@
 |---|---|
 | `extensions/AntiCensor.js` | AntiCensor со встроенным объединённым индексом и поиском по названию и исполнителю |
 | `extensions/AntiCensorBadges.js` | Исходный код отметок, включаемый в расширение при сборке |
+| `tools/native-playback.js` | Управление модулем Windows |
 | `tools/playback.js` | Воспроизведение, предзагрузка и окно AntiCensor |
 | `tools/index-runtime.js` | Поиск и обновление индекса в клиенте |
 | `data/spotify-matches.json` | Проверенные по метаданным соответствия Spotify ID и ID треков из базы источников |
@@ -81,14 +82,9 @@
 
 ## Установка
 
-**Spotify и Spicetify уже установлены.** Сохраните [AntiCensor.js](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/extensions/AntiCensor.js) в папку `Extensions` рядом с конфигом из `spicetify -c`. Выполните
+**Для сверки по звуку** скачайте [install.bat](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) и запустите двойным щелчком. Установщик проверит контрольные суммы, при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
 
-```sh
-spicetify config extensions AntiCensor.js
-spicetify apply
-```
-
-**Windows 10/11 x64 с автоматической настройкой.** Скачайте [install.bat](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) и запустите двойным щелчком. Установщик проверит SHA-256 расширения, при необходимости установит обычный Spotify и Spicetify, применит конфигурацию и перезапустит клиент. Сборка на компьютере пользователя не требуется.
+**Режим совместимости** доступен отдельно через [AntiCensor.js](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/extensions/AntiCensor.js) в Windows и macOS. При ручной установке одного JS доступна только синхронизация по таймеру плеера. Для этого режима сохраняется ручная поправка ±5 секунд с шагом 50 мс.
 
 Устанавливайте только одну копию AntiCensor. Если раньше ставили расширения через Marketplace, удалите старые копии перед установкой этой версии. [Подробности и откат](INSTALL.md).
 
@@ -122,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 - `tools/rebuild.ps1` при ручной сборке читает `README.md` и `list_v2.json`; встроенный клиентский updater делает то же самое напрямую из двух баз FcCensor. В обоих случаях треки сопоставляются по ID.
 - `AntiCensor.js` получает индекс в `window.__AC_INDEX` и ищет замену: точный ID из официальной базы и локальных overrides, затем нормализованное название и исполнитель. Блок-лист проверяется первым.
-- Подмена — отдельный `audio` с `raw.githubusercontent.com`, синхронизированный с прогрессом. Основной поток заглушается на время замены.
+- В режиме совместимости подмена — отдельный `audio` с `raw.githubusercontent.com`, синхронизированный с прогрессом. Основной поток заглушается на время замены.
 - Значок ищет треки по React-пропсам (`__reactProps$*`, поле `uri`), а не по `a[href*="/track/"]`: в текущем клиенте таких ссылок в списках нет.
 
 ## Ограничения
@@ -135,7 +131,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Обновление установщика
 
-После публикации сборки в main укажите полный хеш её коммита и SHA-256 файла `extensions/AntiCensor.js` в `tools/install.ps1`. Закоммитьте `tools/install.ps1`. В `install.bat` укажите этот коммит в `URL` и SHA-256 скрипта в `EXPECTED_SHA256`. Сохраняйте окончания строк LF.
+После публикации сборки в main укажите полный хеш её коммита и SHA-256 файлов `extensions/AntiCensor.js` и `native/windows/AntiCensorSync.exe` в `tools/install.ps1`. Закоммитьте `tools/install.ps1`. В `install.bat` укажите этот коммит в `URL` и SHA-256 скрипта в `EXPECTED_SHA256`. Сохраняйте окончания строк LF.
 
 ## Если форкаете
 
