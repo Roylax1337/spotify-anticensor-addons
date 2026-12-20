@@ -20,3 +20,9 @@ if(BUILD_TESTING)
         add_test(NAME ${target} COMMAND ${target})
     endforeach()
 endif()
+
+if(WIN32)
+    add_executable(AntiCensorSync WIN32 windows/main.cpp windows/Engine.cpp windows/tracks.cpp)
+    target_link_libraries(AntiCensorSync PRIVATE eac ole32 mfplat mfreadwrite mfuuid uuid
+        shlwapi winhttp ws2_32 mmdevapi)
+endif()

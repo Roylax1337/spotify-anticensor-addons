@@ -15,6 +15,8 @@ public:
     // Interleaved float stereo at the constructor rate. On false, leave the
     // input untouched. The host supplies a fresh position after invalid input.
     bool process(float* audio, unsigned frames) noexcept;
+    // Compensate only for handoff latency after a positive signal match.
+    bool advanceLocked(int64_t frames) noexcept;
     int64_t position() const noexcept { return sync.cursor; }
 
 private:

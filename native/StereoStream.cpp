@@ -39,3 +39,9 @@ bool StereoStream::process(float* audio, unsigned frames) noexcept {
     }
     return true;
 }
+
+bool StereoStream::advanceLocked(int64_t frames) noexcept {
+    if (sync.hits!=4 || frames<0 || frames>=sync.length-sync.cursor) return false;
+    sync.cursor+=frames;
+    return true;
+}

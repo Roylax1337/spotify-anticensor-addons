@@ -1,0 +1,230 @@
+#define NOMINMAX
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <audiopolicy.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <iterator>
+#include <stdexcept>
+#include <vector>
+#include "Engine.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+void check(HRESULT result) {
+    if (FAILED(result)) throw std::runtime_error("WASAPI error " + std::to_string(result));
+}
+
+struct Event {
+    HANDLE value = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    Event() { if (!value) throw std::runtime_error("Cannot create event"); }
+    Event(const Event&) = delete;
+    ~Event() { CloseHandle(value); }
+};
+
+// Only the Spotify audio session on the default media endpoint is eligible.
+// Never fall back to recording the endpoint mix or a microphone.
+DWORD spotifySession(IMMDevice* endpoint) {
+    ComPtr<IAudioSessionManager2> manager;
+    check(endpoint->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                             reinterpret_cast<void**>(manager.GetAddressOf())));
+    ComPtr<IAudioSessionEnumerator> sessions;
+    check(manager->GetSessionEnumerator(&sessions));
+    int count = 0;
+    check(sessions->GetCount(&count));
+    for (int i=0; i<count; ++i) {
+        ComPtr<IAudioSessionControl> control;
+        ComPtr<IAudioSessionControl2> session;
+        AudioSessionState state;
+        DWORD pid;
+        if (FAILED(sessions->GetSession(i,&control)) || FAILED(control.As(&session)) ||
+            FAILED(session->GetState(&state)) || state!=AudioSessionStateActive ||
+            session->GetProcessId(&pid)!=S_OK || !pid) continue;
+        HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+        if (!process) continue;
+        wchar_t path[32768];
+        DWORD length=static_cast<DWORD>(std::size(path));
+        bool found=QueryFullProcessImageNameW(process,0,path,&length)!=FALSE;
+        CloseHandle(process);
+        auto base=found ? wcsrchr(path,L'\\') : nullptr;
+        if (base && !_wcsicmp(base+1,L"Spotify.exe")) return pid;
+    }
+    return 0;
+}
+
+class Activation final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
+    std::atomic<ULONG> references{1};
+public:
+    Event done;
+    HRESULT result=E_PENDING;
+    ComPtr<IAudioClient> client;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out) override {
+        if (!out) return E_POINTER;
+        *out=nullptr;
+        if (id==__uuidof(IUnknown) || id==__uuidof(IActivateAudioInterfaceCompletionHandler))
+            *out=static_cast<IActivateAudioInterfaceCompletionHandler*>(this);
+        else if (id==__uuidof(IAgileObject)) *out=static_cast<IAgileObject*>(this);
+        else return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        auto n=--references;
+        if (!n) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation* operation) override {
+        ComPtr<IUnknown> obj;
+        HRESULT hr=operation->GetActivateResult(&result,&obj);
+        if (FAILED(hr)) result=hr;
+        else if (SUCCEEDED(result)) result=obj ? obj.As(&client) : E_FAIL;
+        SetEvent(done.value);
+        return S_OK;
+    }
+};
+
+ComPtr<IAudioClient> processAudio(DWORD pid) {
+    // AUDIOCLIENT_ACTIVATION_PARAMS layout (Windows build 20348+).
+    // Type 1 = PROCESS_LOOPBACK, mode 0 = INCLUDE_TARGET_PROCESS_TREE.
+    // Older MinGW headers do not yet define audioclientactivationparams.h.
+    struct Params { DWORD type, target, mode; } params{1,pid,0};
+    PROPVARIANT arg{};
+    arg.vt=VT_BLOB;
+    arg.blob={sizeof(params),reinterpret_cast<BYTE*>(&params)};
+    ComPtr<Activation> handler;
+    handler.Attach(new Activation());
+    ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
+    check(ActivateAudioInterfaceAsync(L"VAD\\Process_Loopback",__uuidof(IAudioClient),
+                                     &arg,handler.Get(),&operation));
+    if (WaitForSingleObject(handler->done.value,4000)!=WAIT_OBJECT_0)
+        throw std::runtime_error("Process audio unavailable");
+    check(handler->result);
+    return handler->client;
+}
+
+int64_t now100ns() {
+    LARGE_INTEGER ticks,frequency;
+    QueryPerformanceCounter(&ticks);
+    QueryPerformanceFrequency(&frequency);
+    return static_cast<int64_t>(ticks.QuadPart*(10000000.0/frequency.QuadPart));
+}
+
+struct Client {
+    Event signal;
+    ComPtr<IAudioClient> audio;
+    void init(ComPtr<IAudioClient> device,bool input) {
+        audio=device;
+        WAVEFORMATEX format={WAVE_FORMAT_IEEE_FLOAT,2,sampleRate,sampleRate*8,8,32,0};
+        DWORD flags=AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
+        if (input) flags|=AUDCLNT_STREAMFLAGS_LOOPBACK;
+        check(audio->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,input?0:300000,0,&format,nullptr));
+        check(audio->SetEventHandle(signal.value));
+    }
+    ~Client() { if (audio) audio->Stop(); }
+};
+}
+
+void render(StereoStream& stream, Command command, const Poll& poll) {
+    ComPtr<IMMDeviceEnumerator> devices;
+    check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices)));
+    ComPtr<IMMDevice> endpoint;
+    check(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&endpoint));
+    DWORD pid=0;
+    for (int retry=0; !pid && retry<20; ++retry) {
+        if (!poll(command,Status::searching)) return;
+        pid=spotifySession(endpoint.Get());
+        if (!pid) Sleep(100);
+    }
+    if (!pid) { poll(command,Status::unavailable); return; }
+
+    Client input,output;
+    input.init(processAudio(pid),true);
+    ComPtr<IAudioCaptureClient> capture;
+    check(input.audio->GetService(IID_PPV_ARGS(&capture)));
+    ComPtr<IAudioClient> playback;
+    check(endpoint->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,
+                             reinterpret_cast<void**>(playback.GetAddressOf())));
+    output.init(playback,false);
+    ComPtr<IAudioRenderClient> sink;
+    check(output.audio->GetService(IID_PPV_ARGS(&sink)));
+    UINT32 capacity=0;
+    check(output.audio->GetBufferSize(&capacity));
+    std::vector<float> scratch(2*StereoStream::maxFrames);
+    check(input.audio->Start());
+
+    bool reset=true;
+    int64_t matchedAt=0;
+    const auto deadline=GetTickCount64()+20000;
+    while (!matchedAt) {
+        if (!poll(command,Status::searching)) return;
+        if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
+        if (WaitForSingleObject(input.signal.value,25)!=WAIT_OBJECT_0) continue;
+        UINT32 frames;
+        check(capture->GetNextPacketSize(&frames));
+        while (frames) {
+            BYTE* bytes=nullptr;
+            DWORD flags=0;
+            UINT64 stamp=0;
+            check(capture->GetBuffer(&bytes,&frames,&flags,nullptr,&stamp));
+            const bool valid=bytes && frames>=64 && frames<=StereoStream::maxFrames &&
+                             !(flags & AUDCLNT_BUFFERFLAGS_SILENT);
+            if (valid) std::memcpy(scratch.data(),bytes,frames*2*sizeof(float));
+            check(capture->ReleaseBuffer(frames));
+            if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) reset=true;
+            if (valid) {
+                if (reset) {
+                    const auto ms=command.positionMs+(GetTickCount64()-command.received);
+                    stream.reset(static_cast<int64_t>(ms*sampleRate/1000));
+                    reset=false;
+                }
+                if (stream.process(scratch.data(),frames)) {
+                    const int64_t now=now100ns();
+                    const auto end=static_cast<int64_t>(stamp)+frames*10000000LL/sampleRate;
+                    matchedAt=!(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && std::abs(now-end)<1000000
+                        ? end : now;
+                    break;
+                }
+            } else reset=true;
+            if (!poll(command,Status::searching)) return;
+            if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
+            check(capture->GetNextPacketSize(&frames));
+        }
+    }
+    check(input.audio->Stop());
+    // The extension only mutes after a verified match. Don't send an audible
+    // sample until Spotify has acknowledged that change.
+    do {
+        if (!poll(command,Status::ready)) return;
+        if (now100ns()-matchedAt>15000000) { poll(command,Status::error); return; }
+        if (!command.muted) Sleep(2);
+    } while (!command.muted);
+
+    const int64_t delay=std::max<int64_t>(0,now100ns()-matchedAt);
+    if (!stream.advanceLocked(delay*sampleRate/10000000)) { poll(command,Status::ended); return; }
+    bool started=false;
+    while (poll(command,started?Status::live:Status::ready) && command.muted) {
+        UINT32 padding=0;
+        check(output.audio->GetCurrentPadding(&padding));
+        const UINT32 frames=std::min<UINT32>(capacity-padding,StereoStream::maxFrames);
+        if (frames>=64) {
+            // Advance from verified source frames, never from JS progress.
+            std::fill_n(scratch.data(),frames*2,0.f);
+            if (!stream.process(scratch.data(),frames)) { poll(command,Status::ended); return; }
+            BYTE* buffer;
+            check(sink->GetBuffer(frames,&buffer));
+            float* samples=reinterpret_cast<float*>(buffer);
+            for (unsigned i=0;i<frames*2;++i)
+                samples[i]=std::clamp(scratch[i]*command.level,-1.f,1.f);
+            check(sink->ReleaseBuffer(frames,0));
+            if (!started) { check(output.audio->Start()); started=true; }
+        }
+        if (WaitForSingleObject(output.signal.value,120)!=WAIT_OBJECT_0)
+            throw std::runtime_error("Output device lost");
+    }
+}

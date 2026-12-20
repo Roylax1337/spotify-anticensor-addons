@@ -727,7 +727,8 @@ $js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-
 $js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){document.querySelectorAll("#anticensor-volume").forEach(function(x){x.remove()});document.querySelectorAll("[data-ac-native-hidden]").forEach(function(x){x.style.visibility="";x.style.display="";x.removeAttribute("data-ac-native-hidden")});var st=document.getElementById("anticensor-native-vol-style");if(st)st.remove();S=null;p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon();paintVolumePercent()}'
 
 # Заменяем штатную предзагрузку и обе функции управления плеером целиком.
-$playback = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'playback.js'), [Text.Encoding]::UTF8)
+$playback = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'native-playback.js'), [Text.Encoding]::UTF8)
+$playback += "`n" + [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'playback.js'), [Text.Encoding]::UTF8)
 foreach ($pair in @(@('function H(e){','var S=null,p=null;'), @('function x(e){','function B(e){'))) {
   $start = $js.IndexOf($pair[0], [StringComparison]::Ordinal)
   $end = $js.IndexOf($pair[1], [StringComparison]::Ordinal)
@@ -753,7 +754,7 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="2.0.0";' + "`n" + $js
+$js = 'window.__AC_VERSION="2.1.0";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))

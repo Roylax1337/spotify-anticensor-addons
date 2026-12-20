@@ -17,6 +17,7 @@ static void check(unsigned rate) {
     const auto silence = audio;
     assert(!stream.process(audio.data(), n) && audio == silence);
     stream.reset(0);
+    assert(!stream.advanceLocked(300));
     // The replacement starts 317 frames earlier than the player estimate.
     unsigned start = 317;
     for (int block = 0; block < 4; ++block, start += n) {
@@ -26,6 +27,11 @@ static void check(unsigned rate) {
         assert(stream.process(audio.data(), n) == (block == 3));
         if (block < 3) assert(audio == original);
     }
+    assert(stream.position() == start);
+    // The muted acknowledgement arrives 30 ms later on the same timeline.
+    const auto handoff = rate * 30 / 1000;
+    assert(stream.advanceLocked(handoff));
+    start += handoff;
     assert(stream.position() == start);
     // A censored section differs after lock. Verify both channels and gain.
     audio = silence;

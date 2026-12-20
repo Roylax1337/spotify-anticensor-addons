@@ -1,0 +1,204 @@
+#define NOMINMAX
+#include <winsock2.h>
+#include <windows.h>
+#include <mfapi.h>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <thread>
+#include "Engine.h"
+
+namespace {
+constexpr unsigned port=43817;
+constexpr uint64_t lease=1500;
+std::mutex guard;
+std::condition_variable changed;
+Command current;
+Status status=Status::idle;
+std::map<std::string,std::shared_ptr<StereoStream>> cache;
+bool stopping=false;
+
+bool fresh() {
+    return !stopping && current.serial && GetTickCount64()-current.received<lease;
+}
+
+// A single decoder bounds memory usage and keeps I/O off the render thread.
+// Only the current and upcoming tracks are retained, never the Spotify signal.
+void decoder() {
+    CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    std::unique_lock lock(guard);
+    while (!stopping) {
+        const bool active=fresh();
+        const auto key=active?current.source:"";
+        // Standby prefetch is refreshed every 3 seconds, not at render cadence.
+        const auto next=(active || GetTickCount64()-current.received<6500)?current.next:"";
+        for (auto it=cache.begin(); it!=cache.end();) {
+            if (it->first!=key && it->first!=next) it=cache.erase(it);
+            else ++it;
+        }
+        auto wanted=key;
+        if (wanted.empty() || cache.count(wanted)) wanted=next;
+        if (wanted.empty() || cache.count(wanted)) {
+            changed.wait_for(lock,std::chrono::milliseconds(500));
+            continue;
+        }
+        lock.unlock();
+        std::shared_ptr<StereoStream> song;
+        try { song=loadTrack(wanted); } catch (const std::exception&) {}
+        lock.lock();
+        if ((fresh() && wanted==current.source) ||
+            (wanted==current.next && GetTickCount64()-current.received<6500)) {
+            cache[wanted]=std::move(song);
+            changed.notify_all();
+        }
+    }
+    lock.unlock();
+    CoUninitialize();
+}
+
+void playback() {
+    CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    std::unique_lock lock(guard);
+    uint64_t processed=0;
+    while (!stopping) {
+        changed.wait(lock,[&]{
+            return stopping || (fresh() && current.epoch!=processed && !current.source.empty()
+                                && cache.count(current.source));
+        });
+        if (stopping) break;
+        Command first=current;
+        processed=first.epoch;
+        auto stream=cache.at(first.source);
+        if (!stream) { status=Status::error; continue; }
+        lock.unlock();
+        auto poll=[&](Command& command,Status next) {
+            std::lock_guard update(guard);
+            if (!fresh() || first.epoch!=current.epoch || first.source!=current.source) return false;
+            command=current;
+            status=next;
+            return true;
+        };
+        try { render(*stream,first,poll); }
+        catch (const std::exception&) { poll(first,Status::error); }
+        lock.lock();
+    }
+    lock.unlock();
+    CoUninitialize();
+}
+
+std::string handle(const std::string& body,const std::string& secret) {
+    std::istringstream input(body);
+    Command cmd;
+    std::string token,extra;
+    if (!(input>>token>>cmd.serial>>cmd.epoch>>cmd.source>>cmd.next>>cmd.positionMs>>cmd.muted>>cmd.level)
+        || input>>extra || token!=secret || !cmd.serial || !cmd.epoch || cmd.positionMs>86400000
+        || !std::isfinite(cmd.level) || cmd.level<0 || cmd.level>4) return {};
+    for (auto key:{&cmd.source,&cmd.next}) {
+        if (*key=="-") key->clear();
+        else if (!validSource(*key)) return {};
+    }
+    cmd.received=GetTickCount64();
+    std::lock_guard update(guard);
+    if (fresh() && cmd.serial<=current.serial) return "stale";
+    if (!fresh() || cmd.epoch!=current.epoch || cmd.source!=current.source) {
+        if (cmd.muted || (cmd.epoch==current.epoch && !cmd.source.empty())) return "reset";
+        status=cmd.source.empty()?Status::idle:Status::loading;
+    }
+    current=cmd;
+    changed.notify_all();
+    static const char* names[]={"idle","loading","searching","ready","live","unavailable","ended","error"};
+    return names[static_cast<int>(status)];
+}
+
+struct Socket {
+    SOCKET id;
+    ~Socket() { if (id!=INVALID_SOCKET) closesocket(id); }
+};
+
+// Plain text, finite grammar, no file paths, URLs or recorded audio on the wire.
+void serve(SOCKET client,const std::string& secret) {
+    DWORD timeout=250;
+    setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<char*>(&timeout),sizeof(timeout));
+    setsockopt(client,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<char*>(&timeout),sizeof(timeout));
+    std::string data;
+    auto read=[&] {
+        char part[2048];
+        int n=recv(client,part,sizeof(part),0);
+        if (n<=0 || data.size()+n>8192) return false;
+        data.append(part,n);
+        return true;
+    };
+    while (data.find("\r\n\r\n")==std::string::npos) if (!read()) return;
+    const auto start=data.find("\r\n\r\n")+4;
+    std::istringstream lines(data.substr(0,start));
+    std::string line,origin;
+    std::getline(lines,line);
+    const bool options=line=="OPTIONS /v1 HTTP/1.1\r";
+    if (!options && line!="POST /v1 HTTP/1.1\r") return;
+    size_t length=0;
+    while (std::getline(lines,line)) {
+        if (!line.empty() && line.back()=='\r') line.pop_back();
+        if (!_strnicmp(line.c_str(),"Origin: ",8)) origin=line.substr(8);
+        if (!_strnicmp(line.c_str(),"Content-Length: ",16)) length=std::stoul(line.substr(16));
+    }
+    if (origin!="https://xpui.app.spotify.com" && origin!="https://zlink.app.spotify.com" &&
+        origin!="https://xpui.spotify.com") return;
+    if (length>256) return;
+    while (data.size()<start+length) if (!read()) return;
+    auto reply=options?"ok":handle(data.substr(start,length),secret);
+    if (reply.empty()) return;
+    std::string response="HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: "+origin+
+        "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Private-Network: true"
+        "\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "+
+        std::to_string(reply.size())+"\r\n\r\n"+reply;
+    send(client,response.data(),static_cast<int>(response.size()),0);
+}
+
+int run() {
+    wchar_t file[32768];
+    const auto size=GetModuleFileNameW(nullptr,file,32768);
+    if (!size || size>=32768) return 1;
+    std::wstring path(file,size);
+    path.resize(path.find_last_of(L'\\')+1);
+    std::ifstream config((path+L"pair.txt").c_str());
+    std::string secret;
+    if (!(config>>secret) || secret.size()!=32) return 2;
+    config.close();
+    Socket server{socket(AF_INET,SOCK_STREAM,IPPROTO_TCP)};
+    BOOL exclusive=TRUE;
+    setsockopt(server.id,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<char*>(&exclusive),sizeof(exclusive));
+    sockaddr_in local{};
+    local.sin_family=AF_INET;
+    local.sin_port=htons(port);
+    local.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    if (bind(server.id,reinterpret_cast<sockaddr*>(&local),sizeof(local)) || listen(server.id,4)) return 3;
+    std::thread loader(decoder),audio(playback);
+    for (;;) {
+        Socket client{accept(server.id,nullptr,nullptr)};
+        if (client.id==INVALID_SOCKET) break;
+        try { serve(client.id,secret); } catch (const std::exception&) {}
+    }
+    { std::lock_guard lock(guard); stopping=true; }
+    changed.notify_all();
+    audio.join();
+    loader.join();
+    return 0;
+}
+}
+
+int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int) {
+    WSADATA data{};
+    if (WSAStartup(MAKEWORD(2,2),&data)) return 1;
+    if (FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))) return 1;
+    if (FAILED(MFStartup(MF_VERSION))) return 1;
+    int result=run();
+    MFShutdown();
+    CoUninitialize();
+    WSACleanup();
+    return result;
+}

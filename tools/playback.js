@@ -6,7 +6,7 @@ function acPosition() {
   return Spicetify.Player.getProgress()/1000 + acOffset/1000;
 }
 function acDispose(audio) {
-  if (!audio) return;
+  if (!audio || audio.native) return;
   audio.muted = true;
   audio.pause();
   audio.removeAttribute("src");
@@ -28,6 +28,11 @@ function acPreload() {
   const id = item && f(item.uri || "");
   const url = acAutomatic && id && !isNoSwap(id) && !isKnownNoReplace(id) &&
     (E(id,window.__AC_DB) || (!w().has(id) && FN(item)));
+  if (acSignal) {
+    acNextKey=acSource(url);
+    if (!r && acNextKey!=="-") acStopSignal(acNextKey);
+    return;
+  }
   if (s && m===url) return;
   acDispose(s);
   s = m = null;
@@ -42,7 +47,10 @@ function acOriginal() {
   if (!SES) return;
   SES = null;
   J();
-  if (!USER_MUTED) volTo(u, 5);
+  if (r?.native && !USER_MUTED) {
+    LMUT=Date.now();
+    Spicetify.Player.setVolume(u);
+  } else if (!USER_MUTED) volTo(u, 5);
   else setNative(true);
 }
 function release() {
@@ -66,6 +74,7 @@ function x(url) {
   release();
   const id = v(), gen = GEN, player = Spicetify.Player;
   if (!id || !url || isNoSwap(id) || isKnownNoReplace(id)) return;
+  if (acSignal) return acStartSignal(url,id);
   if (s && m===url && !s.error) {
     r=s;
     s=m=null;
@@ -254,6 +263,7 @@ function acOpenPlayer() {
     <div class="ac-song"><img class="ac-art" alt="" hidden><div class="ac-info">
       <strong></strong><small></small><output aria-live="polite"></output>
     </div></div>
+    <button class="ac-choice ac-signal" role="switch">Сверять по звуку</button>
     <button class="ac-choice ac-auto" role="switch">Автоподмена</button>
     <button class="ac-choice ac-skip" role="switch">Всегда Spotify для этого трека</button>
     <div class="ac-time"><label for="ac-offset">Сдвиг</label>
@@ -263,6 +273,19 @@ function acOpenPlayer() {
   const el=sel=>panel.querySelector(sel);
   const automatic=el(".ac-auto"), skip=el(".ac-skip"), offset=el("input"), reset=el(".ac-time button");
   const swap=el(".ac-switch"), status=el("output");
+  const signal=el(".ac-signal");
+  signal.style.display=acPaired?"flex":"none";
+  signal.onclick=()=>{
+    release();
+    if (acSignal) acStopSignal();
+    acDispose(s);s=m=null;
+    acSignal=!acSignal;
+    localStorage.setItem("ac_engine",acSignal?"signal":"compat");
+    acPreload();
+    const url=acAutomatic && !isNoSwap(v()) && swapUrl();
+    if (url) x(url);
+    paint();
+  };
   function paint() {
     const item=Spicetify.Player.data?.item, id=v(), excluded=isNoSwap(id);
     const available=!!(id && swapUrl());
@@ -276,6 +299,8 @@ function acOpenPlayer() {
     const state=excluded ? "В исключениях" : !available ? "Нет замены" : acState;
     if (status.textContent!==state) status.textContent=state;
     status.dataset.live=String(state==="Подмена");
+    signal.setAttribute("aria-checked",String(acSignal));
+    el(".ac-time").style.display=acSignal?"none":"flex";
     automatic.setAttribute("aria-checked",String(acAutomatic));
     skip.setAttribute("aria-checked",String(excluded));
     skip.disabled=!id;
