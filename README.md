@@ -135,7 +135,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Обновление установщика
 
-После публикации сборки в main укажите полный хеш её коммита и SHA-256 файла `extensions/AntiCensor.js` в `tools/install.ps1`. Обновите `EXPECTED_SHA256` в `install.bat` по содержимому итогового `tools/install.ps1`. Сохраняйте окончания строк LF.
+После публикации сборки в main укажите полный хеш её коммита и SHA-256 файла `extensions/AntiCensor.js` в `tools/install.ps1`. Закоммитьте `tools/install.ps1`. В `install.bat` укажите этот коммит в `URL` и SHA-256 скрипта в `EXPECTED_SHA256`. Сохраняйте окончания строк LF.
 
 ## Если форкаете
 
