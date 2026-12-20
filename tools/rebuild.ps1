@@ -19,6 +19,7 @@ function Norm([string]$s) {
 
 $meta = @{}
 $urls = @{}
+$durations = @{}
 
 function AddMeta([string]$id, [string]$title, [string[]]$artists) {
   $t = Norm $title
@@ -59,13 +60,21 @@ function LoadUrls([string]$manifestUrl) {
           -not $templateUri.IsDefaultPort -or $templateUri.UserInfo) {
         throw "Refusing unapproved track URL template: $($store.urlTemplate)"
       }
-      foreach ($tid in $store.trackIds) {
+      $entries = @($store.trackIds)
+      if ($store.tracks) { $entries += @($store.tracks.PSObject.Properties.Name) }
+      foreach ($tid in $entries) {
         $id = if ($tid -is [string] -or $tid -is [ValueType]) { "$tid" } else { "$($tid.id)" }
-        if ($id -match '^\d+$' -and -not $urls.ContainsKey($id)) { $urls[$id] = $tpl.Replace('%%', $id) }
-      }
-      if ($store.tracks) {
-        foreach ($p in $store.tracks.PSObject.Properties) {
-          if ($p.Name -match '^\d+$' -and -not $urls.ContainsKey($p.Name)) { $urls[$p.Name] = $tpl.Replace('%%', $p.Name) }
+        if ($id -notmatch '^\d+$') { continue }
+        if (-not $urls.ContainsKey($id)) { $urls[$id] = $tpl.Replace('%%', $id) }
+        if ($tid.durationMs -ge 1000 -and $tid.durationMs -lt 86400000) {
+          $durations[$id] = [int]$tid.durationMs
+        }
+        if (-not $meta.ContainsKey($id) -and $src.tracks) {
+          $record = $src.tracks.PSObject.Properties[$id].Value
+          if ($record.title -and $record.artists) {
+            $artists = @($record.artists | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.name } })
+            AddMeta $id $record.title $artists
+          }
         }
       }
     }
@@ -78,14 +87,14 @@ LoadUrls 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads
 
 # совпали метаданные и ссылка
 $out = New-Object System.Collections.Generic.List[object]
-foreach ($id in $meta.Keys) {
+foreach ($id in ($meta.Keys | Sort-Object)) {
   if (-not $urls.ContainsKey($id)) { continue }
   $url = [Uri]$null
   if (-not [Uri]::TryCreate([string]$urls[$id], [UriKind]::Absolute, [ref]$url) -or
       $url.Scheme -ne 'https' -or $url.Host -ne 'raw.githubusercontent.com') {
     throw "Refusing unapproved replacement URL for track $id"
   }
-  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri })
+  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri; durationMs = [int]$durations[$id] })
 }
 "matched: $($out.Count)"
 

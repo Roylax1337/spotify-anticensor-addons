@@ -3,7 +3,8 @@
 # -NoInstall — только собрать extensions/AntiCensor.js, не трогая Spicetify.
 param(
   [switch]$NoInstall,
-  [switch]$NoApply
+  [switch]$NoApply,
+  [switch]$UseExistingIndex
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,8 +16,7 @@ $data = Join-Path $root 'data\merged.json'
 $spicetify = "$env:LOCALAPPDATA\spicetify\spicetify.exe"
 $target = "$env:LOCALAPPDATA\spicetify\Extensions"
 
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rebuild.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'Index rebuild failed' }
+if (-not $UseExistingIndex) { & (Join-Path $PSScriptRoot 'rebuild.ps1') }
 
 # Индекс сериализуем как JSON, не собираем исполняемый JS из значений источника.
 $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom-Json)) {
@@ -37,6 +37,7 @@ $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom
     t  = [string]$x.t
     a  = @($x.a | ForEach-Object { [string]$_ })
     u  = [string]$x.url
+    durationMs = [int]$x.durationMs
   }
 }
 $rows = @($indexRows)
@@ -810,7 +811,7 @@ $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.j
 $js += "`n" + $badges
 $js = 'window.__AC_VERSION="1.3.1";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
-$tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N'))"
+$tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {

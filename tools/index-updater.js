@@ -8,7 +8,7 @@
   var BEHAVIOR_KEY = "ac_update_behavior";
   var BUILD_VERSION = "__BUILD__";
   var CHECK_INTERVAL = 60 * 60 * 1000;
-  var MATCHES_URL = "https://raw.githubusercontent.com/Kochan29k/spotify-anticensor-addons/main/data/spotify-matches.json";
+  var MATCHES_URL = "https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/main/data/spotify-matches.json";
   var embeddedTrackCount = MI.length;
   var embeddedMatchCount = SPOTIFY_MATCHES.length;
   var diagnosticErrors = [];
@@ -101,7 +101,7 @@
     return metadata;
   }
 
-  function readUrls(manifest) {
+  function readUrls(manifest, metadata, durations) {
     if (!manifest || !Array.isArray(manifest.sources)) throw new Error("Invalid source manifest");
     var urls = new Map();
     manifest.sources.forEach(function (group) {
@@ -115,11 +115,19 @@
         }
         var ids = [];
         (storage.trackIds || []).forEach(function (entry) {
-          ids.push(String(entry && typeof entry === "object" ? entry.id : entry));
+          const id = String(entry && typeof entry === "object" ? entry.id : entry);
+          ids.push(id);
+          if (entry?.durationMs >= 1000 && entry.durationMs < 86400000) durations.set(id, Number(entry.durationMs));
         });
         Object.keys(storage.tracks || {}).forEach(function (id) { ids.push(id); });
         ids.forEach(function (id) {
-          if (/^\d+$/.test(id) && !urls.has(id)) urls.set(id, template.replace("%%", id));
+          if (!/^\d+$/.test(id)) return;
+          if (!urls.has(id)) urls.set(id, template.replace("%%", id));
+          const record = group.tracks?.[id];
+          if (!metadata.has(id) && typeof record?.title === "string" && Array.isArray(record.artists)) {
+            const names = record.artists.map(a=>typeof a==="string" ? a : a?.name).filter(a=>typeof a==="string" && a);
+            if (names.length) metadata.set(id,{t:record.title, a:names});
+          }
         });
       });
     });
@@ -139,7 +147,8 @@
           responses.map(function (response) { return response.status; }).join(", ") + ")");
       }
       var metadata = readMetadata(await responses[0].text(), source.format);
-      var urls = readUrls(await responses[1].json());
+      var durations = new Map();
+      var urls = readUrls(await responses[1].json(), metadata, durations);
       sourceDiagnostics.push({
         checkedAt: new Date().toISOString(),
         source: source.base,
@@ -148,7 +157,7 @@
         urlTracks: urls.size
       });
       if (sourceDiagnostics.length > 50) sourceDiagnostics.shift();
-      return { metadata: metadata, urls: urls };
+      return { metadata, urls, durations };
     } catch (error) {
       sourceDiagnostics.push({
         checkedAt: new Date().toISOString(),
@@ -165,8 +174,9 @@
   async function collectSnapshot() {
     var sources = await Promise.all(SOURCES.map(fetchSource));
     var metadata = new Map();
-    var urls = new Map();
+    var urls = new Map(), durations = new Map();
     sources.forEach(function (source) {
+      source.durations.forEach((value,id)=>durations.set(id,value));
       source.metadata.forEach(function (value, id) {
         if (!metadata.has(id)) metadata.set(id, value);
       });
@@ -178,7 +188,7 @@
     metadata.forEach(function (value, id) {
       var url = urls.get(id);
       if (!url) return;
-      var row = { id: id, t: normalize(value.t), a: value.a.map(normalize).filter(Boolean), u: url };
+      var row = { id: id, t: normalize(value.t), a: value.a.map(normalize).filter(Boolean), u: url, durationMs: durations.get(id) || 0 };
       if (validTrack(row)) rows.push(row);
     });
     rows.sort(function (a, b) { return a.id.localeCompare(b.id); });
@@ -188,7 +198,7 @@
 
   function currentSnapshot() {
     return MI.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url };
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url, durationMs: track.durationMs || 0 };
     }).filter(validTrack).sort(function (a, b) { return a.id.localeCompare(b.id); });
   }
 
@@ -201,7 +211,9 @@
           !/^\d+$/.test(String(match.yandex_id))) throw new Error("Invalid manual match entry");
       if (seen.has(match.spotify_id)) throw new Error("Duplicate Spotify ID in manual matches");
       seen.add(match.spotify_id);
-      result.push({ spotify_id: String(match.spotify_id), yandex_id: String(match.yandex_id) });
+      const row = { spotify_id: String(match.spotify_id), yandex_id: String(match.yandex_id) };
+      if (match.status === "Не совпадает") row.status = match.status;
+      result.push(row);
     });
     return result.sort(function (a, b) { return a.spotify_id.localeCompare(b.spotify_id); });
   }
@@ -238,20 +250,10 @@
 
   function applySnapshot(rows, matches) {
     MI = rows.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u };
-    });
-    MT.clear();
-    tracksById.clear();
-    MI.forEach(function (track) {
-      tracksById.set(String(track.id), track);
-      var title = NR(track.t);
-      if (!MT.has(title)) MT.set(title, []);
-      MT.get(title).push(track);
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u, durationMs: track.durationMs || 0 };
     });
     SPOTIFY_MATCHES = matches;
-    spotifyMatches = new Map(matches.map(function (match) {
-      return [match.spotify_id, match.yandex_id];
-    }));
+    indexTracks();
     window.__AC_INDEX = MI;
     window.dispatchEvent(new Event("anticensor:index-changed"));
   }
