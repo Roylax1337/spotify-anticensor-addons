@@ -6,6 +6,7 @@
     "main": "extensions/AntiCensor.js",
     "readme": "docs/readme-anticensor.md",
     "authors": [
+      { "name": "Roylax1337", "url": "https://github.com/Roylax1337" },
       { "name": "Kochan29k", "url": "https://github.com/Kochan29k" },
       { "name": "vvertax", "url": "https://github.com/vvertax" }
     ],

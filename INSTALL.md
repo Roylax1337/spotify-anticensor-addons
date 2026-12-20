@@ -2,36 +2,36 @@
 
 Всё делается на свой риск: расширения лезут в воспроизведение и громкость.
 
-## macOS
+## Готовое расширение для Windows и macOS
 
-Установка расширения на macOS через Spicetify Marketplace проверена:
+Если Spotify и Spicetify установлены, достаточно одного [AntiCensor.js](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/extensions/AntiCensor.js). Узнайте расположение конфигурации командой `spicetify -c`, поместите файл в подпапку `Extensions` её каталога и выполните
 
-1. Установите Spotify Desktop и настройте [Spicetify](https://spicetify.app/docs/advanced-usage/installation/).
-2. Откройте Spicetify Marketplace → **Extensions**.
-3. Найдите **AntiCensor** и нажмите **Install**.
-4. Перезапустите Spotify, если Marketplace попросит применить изменения.
+```sh
+spicetify config extensions AntiCensor.js
+spicetify apply
+```
 
-`install.bat` и PowerShell-установщик ниже предназначены для Windows и на macOS не используются.
+Удалите старые копии из Marketplace, чтобы они не конфликтовали с новой версией. Отдельные Badges и Volume не нужны.
 
 ## Быстро: один батник
 
-1. Скачайте [install.bat](https://github.com/Kochan29k/spotify-anticensor-addons/raw/main/install.bat).
+1. Скачайте [install.bat](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat).
 2. Запустите двойным щелчком. Установщик работает в текущей учётной записи без обязательного повышения прав.
 3. Дождитесь окна «Установка завершена».
 
 Что делает скрипт:
 
-- скачивает обычный Spotify с `download.scdn.co`, проверяет Authenticode-подпись и только после этого заменяет версию из Microsoft Store;
+- скачивает обычный Spotify с `download.scdn.co`, проверяет Authenticode-подпись и при необходимости устанавливает десктопный клиент, сохраняя версию из Microsoft Store;
 - ставит Spicetify с закреплённого и проверяемого по SHA-256 официального установщика (резерв — winget);
 - бэкапит конфиг, прописывает `spotify_path`, `prefs_path` и `extensions`, удаляет из конфигурации и каталога старые отдельные `AntiCensorBadges.js` и `AntiCensorVolume.js`;
-- сначала собирает и проверяет расширение во временной папке, затем сохраняет предыдущую версию и устанавливает новую;
+- сначала проверяет SHA-256 готового расширения, затем сохраняет предыдущую версию и устанавливает новую;
 - выполняет `spicetify apply` и запускает Spotify.
 
-Нужны Windows 10/11 x64 и интернет. Установщик работает от текущего пользователя без обязательного UAC. Если удаление Store-версии запрещено Windows, установка останавливается и сообщает об ошибке, не удаляя Store-приложение. Конфиг сохраняется в `config-xpui.ini.bak-installer`; повторный запуск создаёт отдельную копию с меткой времени.
+Нужны Windows 10/11 x64 и интернет. Установщик работает от текущего пользователя без обязательного UAC. Конфиг сохраняется в `config-xpui.ini.bak-installer`; повторный запуск создаёт отдельную копию с меткой времени.
 
 Отладочные ключи (запуск из PowerShell): `-SkipSpotify`, `-SkipSpicetify`, `-NoLaunch`, `-NoApply`, `-NoPause`.
 
-## Вручную
+## Для разработчиков — пересборка из исходников
 
 ### 1. Spicetify
 
@@ -40,7 +40,7 @@
 ### 2. Файлы
 
 ```powershell
-git clone https://github.com/Kochan29k/spotify-anticensor-addons
+git clone https://github.com/Roylax1337/spotify-anticensor-addons
 cd spotify-anticensor-addons
 ```
 
@@ -86,9 +86,7 @@ extensions = AntiCensor.js
 
 ## Проверка
 
-- В плейлисте у треков с заменой появляется красная обводка Explicit.
-- При запуске такого трека оригинал замолкает, а штатный ползунок управляет громкостью замены.
-- Кнопка EXPLT переключает версию трека.`n- При быстром переходе между треками предыдущая замена останавливается, а громкость и mute возвращаются к состоянию Spotify.
+Найдите трек с цветной меткой **E** и откройте меню профиля → **AntiCensor**. После загрузки появится статус «Подмена». Переключитесь обратно кнопкой **E** рядом с воспроизведением. Если загрузить замену не удалось, звучит Spotify.
 
 ## Обновление базы
 
@@ -108,4 +106,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 - Если громкость или звук работают некорректно, проверьте версию Spotify и сообщите о проблеме в issues.
 - «Spicetify не видит Spotify»: если стоит версия из Microsoft Store, удалите её и поставьте с spotify.com.
 
-Не помогло — напишите в [Telegram](https://t.me/Kochan29k) или в [issues](https://github.com/Kochan29k/spotify-anticensor-addons/issues) с версией Spotify и текстом ошибки.
+Не помогло — напишите в [Telegram](https://t.me/Kochan29k) или в [issues](https://github.com/Roylax1337/spotify-anticensor-addons/issues) с версией Spotify и текстом ошибки.

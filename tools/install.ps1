@@ -1,5 +1,5 @@
 ﻿# Установщик AntiCensor Add-ons: Spotify, Spicetify, расширения и индекс.
-# Обычно запускается из install.bat, права администратора запрашиваются сами.
+# Обычно запускается из install.bat, от текущего пользователя.
 # Параметры для отладки: -SkipSpotify -SkipSpicetify -NoLaunch -NoApply -NoPause
 param(
   [switch]$SkipSpotify,
@@ -7,7 +7,7 @@ param(
   [switch]$NoLaunch,
   [switch]$NoApply,
   [switch]$NoPause,
-  [string]$Repo = 'Kochan29k/spotify-anticensor-addons'
+  [string]$Repo = 'Roylax1337/spotify-anticensor-addons'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,10 +15,9 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$raw = "https://raw.githubusercontent.com/$Repo/main"
-$releaseTag = 'v1.3.1'
-$zip = "https://codeload.github.com/$Repo/zip/refs/tags/$releaseTag"
-$dst = Join-Path $env:LOCALAPPDATA 'AntiCensorAddons'
+$extensionCommit = 'e8ac1fc5ed7aca01e38569d159e587e6a790c7b0'
+$extensionHash = '0E1F46F125EE1C26D16CE7567D2BF275857A48540068C61D52F6258F5C6CA7C0'
+$extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $target = Join-Path $spicetifyDir 'Extensions'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
@@ -44,30 +43,21 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битна�
 
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
-Write-Host 'Spotify будет переустановлен на обычную версию, если сейчас стоит версия из Microsoft Store.'
-Write-Host ''
-
-# Скачать и проверить код до любых изменений Spotify/Spicetify.
-Say 'Скачиваю репозиторий…'
-$tmpZip = Join-Path $env:TEMP ('anticensor-addons-' + [Guid]::NewGuid().ToString('N') + '.zip')
-$tmpDir = Join-Path $env:TEMP ('ac-unpack-' + [Guid]::NewGuid().ToString('N'))
-Invoke-WebRequest $zip -OutFile $tmpZip -UseBasicParsing
-Expand-Archive $tmpZip -DestinationPath $tmpDir -Force
-$srcDir = (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName
-if (-not $srcDir) { Die 'Не удалось распаковать архив.' }
-if (-not (Test-Path (Join-Path $srcDir 'tools\refresh.ps1')) -or
-    -not (Test-Path (Join-Path $srcDir 'tools\rebuild.ps1'))) {
-  Die 'Архив релиза неполный: отсутствуют файлы сборки.'
+# Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
+Say 'Проверяю AntiCensor 2.0…'
+$bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
+$download = $null
+if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
+  $download = Join-Path $env:TEMP ('AntiCensor-' + [Guid]::NewGuid().ToString('N') + '.js')
+  $bundle = $download
+  Invoke-WebRequest $extensionUrl -OutFile $bundle -UseBasicParsing
 }
-Say 'Собираю и проверяю расширение во временной папке…'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $srcDir 'tools\refresh.ps1') -NoInstall -NoApply
-if ($LASTEXITCODE -ne 0) { Die 'Сборка/проверка расширения не удалась; установленная версия не изменена.' }
+if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $extensionHash) {
+  Die 'Контрольная сумма AntiCensor.js не совпадает. Скачайте актуальный install.bat отдельно.'
+}
 
 # --- Spotify ---
 $spot = Find-Spotify
-$store = $null
-try { $store = Get-AppxPackage -Name '*Spotify*' -ErrorAction SilentlyContinue } catch {}
-
 if ($spot) {
   Say "Spotify уже установлен: $spot"
 } elseif ($SkipSpotify) {
@@ -98,14 +88,6 @@ if ($spot) {
     Remove-Item $setup -Force -ErrorAction SilentlyContinue
     Die 'Обычный Spotify не установился; версия из Store оставлена без изменений. Установите Spotify с spotify.com и запустите скрипт повторно.'
   }
-  if ($store) {
-    Warn 'Найдена версия Spotify из Microsoft Store. Удаляю её после успешной установки обычной версии.'
-    try {
-      Get-AppxPackage -Name '*Spotify*' | Remove-AppxPackage -ErrorAction Stop
-    } catch {
-      Warn "Не удалось удалить Store-версию; обычная версия установлена и будет использована. $($_.Exception.Message)"
-    }
-  }
   Remove-Item $setup -Force -ErrorAction SilentlyContinue
 }
 
@@ -121,6 +103,10 @@ if ($needRun) {
 }
 
 # --- Spicetify ---
+if (-not (Test-Path $spicetify)) {
+  $existingCli = Get-Command spicetify.exe -ErrorAction SilentlyContinue
+  if ($existingCli) { $spicetify = $existingCli.Source }
+}
 if (Test-Path $spicetify) {
   Say 'Spicetify уже установлен'
 } elseif ($SkipSpicetify) {
@@ -155,6 +141,11 @@ if (Test-Path $spicetify) {
 }
 
 $env:Path = "$spicetifyDir;$env:Path"
+$activeIni = & $spicetify -c
+if ($LASTEXITCODE -eq 0 -and $activeIni -and (Test-Path -LiteralPath $activeIni -PathType Leaf)) {
+  $ini = $activeIni
+  $target = Join-Path (Split-Path -Parent $ini) 'Extensions'
+}
 
 function Set-Ini([string]$section, [string]$key, [string]$value) {
   $lines = if (Test-Path $ini) { [IO.File]::ReadAllLines($ini) } else { @() }
@@ -193,21 +184,10 @@ function Set-Ini([string]$section, [string]$key, [string]$value) {
 Say 'Готовлю Spicetify…'
 Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 3
-& $spicetify --bypass-admin backup
-if ($LASTEXITCODE -ne 0) { Die 'Не удалось создать резервную копию Spicetify.' }
-
-$backupDst = $null
-if (Test-Path $dst) {
-  $backupDst = "$dst.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')"
-  Move-Item $dst $backupDst
+if (-not (Test-Path (Join-Path (Split-Path -Parent $ini) 'Backup\xpui.spa'))) {
+  & $spicetify --bypass-admin backup
+  if ($LASTEXITCODE -ne 0) { Die 'Не удалось создать резервную копию Spicetify.' }
 }
-try {
-  Copy-Item $srcDir $dst -Recurse -Force
-} catch {
-  if ($backupDst -and (Test-Path $backupDst) -and -not (Test-Path $dst)) { Move-Item $backupDst $dst }
-  throw
-}
-Say "Файлы: $dst"
 
 # --- установка проверенной сборки ---
 $iniExisted = Test-Path $ini
@@ -238,7 +218,8 @@ New-Item -ItemType Directory -Force $target | Out-Null
 $installedExtension = Join-Path $target 'AntiCensor.js'
 $extensionBackup = "$installedExtension.bak-installer"
 if (Test-Path $installedExtension) { Copy-Item $installedExtension $extensionBackup -Force }
-Copy-Item (Join-Path $dst 'extensions\AntiCensor.js') $installedExtension -Force
+Copy-Item -LiteralPath $bundle -Destination $installedExtension -Force
+if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
 if (-not $NoApply) {
   Say 'Применяю патчи Spicetify…'
   & $spicetify --bypass-admin apply
@@ -265,7 +246,7 @@ Start-Sleep -Seconds 2
 Say 'Готово.'
 Write-Host ''
 Write-Host 'Дальше: база замен обновляется сама при запуске Spotify, вручную ничего делать не нужно.'
-Write-Host "Обновить вручную: tools\refresh.ps1 в папке $dst."
+Write-Host 'Режим подмены доступен в меню Spotify → AntiCensor.'
 Write-Host 'AntiCensor будет доступен после перезапуска клиента.'
 
 if (-not $NoLaunch) {

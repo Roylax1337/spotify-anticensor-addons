@@ -2,20 +2,22 @@
 chcp 65001 >nul
 title AntiCensor Add-ons
 setlocal
-set "EXPECTED_SHA256=8C08CD53735B52441D3EF26F69401CE3605E3EA1FCAA3E298B0A6F3D4D082144"
+set "TMPDIR="
+set "EXPECTED_SHA256=6D762800BF356B29544AB348D49DF8279BD21CF64F2E4CF71261367AC787EA66"
 set "PS1=%~dp0tools\install.ps1"
 if exist "%PS1%" goto verify
-set "URL=https://raw.githubusercontent.com/Kochan29k/spotify-anticensor-addons/main/tools/install.ps1"
-set "TMPDIR=%TEMP%\ac-install-%RANDOM%-%RANDOM%"
-set "PS1=%TMPDIR%\install.ps1"
-mkdir "%TMPDIR%" >nul 2>&1
+set "URL=https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/main/tools/install.ps1"
+set "AC_INSTALL_DIR=%TEMP%\ac-install-%RANDOM%-%RANDOM%"
+set "PS1=%AC_INSTALL_DIR%\install.ps1"
+mkdir "%AC_INSTALL_DIR%" >nul 2>&1
 if errorlevel 1 goto fail
+set "TMPDIR=%AC_INSTALL_DIR%"
 echo Скачиваю установщик...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest -UseBasicParsing '%URL%' -OutFile '%PS1%'; Unblock-File '%PS1%' } catch { Write-Host ('Не удалось скачать: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest -UseBasicParsing $env:URL -OutFile $env:PS1; Unblock-File $env:PS1 } catch { Write-Host ('Не удалось скачать: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
 if errorlevel 1 goto fail
 if not exist "%PS1%" goto fail
 :verify
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$h=(Get-FileHash -LiteralPath '%PS1%' -Algorithm SHA256).Hash; if ($h -ne '%EXPECTED_SHA256%') { Write-Host 'SHA-256 install.ps1 не совпадает.' -ForegroundColor Red; exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$h=(Get-FileHash -LiteralPath $env:PS1 -Algorithm SHA256).Hash; if ($h -ne '%EXPECTED_SHA256%') { Write-Host 'SHA-256 install.ps1 не совпадает.' -ForegroundColor Red; exit 1 }"
 if errorlevel 1 goto fail
 :run
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*

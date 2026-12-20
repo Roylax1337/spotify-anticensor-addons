@@ -1,4 +1,6 @@
-# AntiCensor
+# AntiCensor 2.0
+
+Версию можно переключить кнопкой **E** возле воспроизведения. Автоподмена, исключения и сдвиг позиции доступны в меню профиля → **AntiCensor**. Нужен только один файл расширения.
 
 Заменяет цензурированные треки в Spotify версиями из открытых баз сообществ. Сначала ищет по подтверждённому Spotify ID, затем по однозначному совпадению названия и исполнителя. Все функции собраны в одном расширении.
 
@@ -21,7 +23,7 @@ Spicetify Marketplace → Extensions → найти **AntiCensor** → Install. 
 
 На macOS установка через Spicetify Marketplace проверена. Windows-установщик проекта для macOS не используется.
 
-Полный установщик со Spotify, Spicetify и аддонами в один файл — в [README](https://github.com/Kochan29k/spotify-anticensor-addons#установка).
+Полный установщик со Spotify, Spicetify и аддонами в один файл — в [README](https://github.com/Roylax1337/spotify-anticensor-addons#установка).
 
 ## Ограничения
 
@@ -37,4 +39,4 @@ Spicetify Marketplace → Extensions → найти **AntiCensor** → Install. 
 
 Android-версия (в том числе исследование интеграции с Orpheon) и браузерное расширение — направления для будущей работы. Они пока не реализованы; сначала требуется проверить доступные API, получение метаданных и подходящий источник аудио.
 
-Лицензия MIT, кредиты и лицензии источников — в [NOTICE](https://github.com/Kochan29k/spotify-anticensor-addons/blob/main/NOTICE.md).
+Лицензия MIT, кредиты и лицензии источников — в [NOTICE](https://github.com/Roylax1337/spotify-anticensor-addons/blob/main/NOTICE.md).
