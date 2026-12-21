@@ -11,7 +11,11 @@ public:
     StereoStream& operator=(const StereoStream&) = delete;
 
     // Reset on seek, pause, discontinuity or when returning from bypass.
-    void reset(int64_t frame) noexcept;
+    void reset(int64_t frame, EACResume resume = {}, bool warm = false, bool transients = false) noexcept;
+    // A saved position is a search hint, never permission to output samples.
+    EACResume bookmark(unsigned queued = 0) const noexcept;
+    int64_t length() const noexcept { return static_cast<int64_t>(pcm.size()/2); }
+    unsigned renderLocked(float* output, unsigned frames) noexcept;
     // Interleaved float stereo at the constructor rate. On false, leave the
     // input untouched. The host supplies a fresh position after invalid input.
     bool process(float* audio, unsigned frames) noexcept;
@@ -28,7 +32,7 @@ private:
     EACSync sync{};
     static constexpr int stride = 48, blocks = 240, window = stride*blocks;
     std::vector<float> envelope, history;
-    unsigned filled = 0;
+    unsigned filled = 0, leading = 0, quiet = 0;
     bool matchWindow() noexcept;
     float left[maxFrames], right[maxFrames];
 };

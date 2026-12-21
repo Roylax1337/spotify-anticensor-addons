@@ -76,6 +76,46 @@ DWORD spotifySession(IMMDevice* endpoint) {
     return selected;
 }
 
+// Device notifications only flip a flag. COM, reactivation and cleanup stay
+// on the playback worker; no device enumeration inside the render loop.
+class OutputChanges final : public IMMNotificationClient {
+    std::atomic<ULONG> references{1};
+public:
+    std::atomic<bool> changed{false};
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out) override {
+        if (!out) return E_POINTER;
+        *out=nullptr;
+        if (id!=__uuidof(IUnknown) && id!=__uuidof(IMMNotificationClient)) return E_NOINTERFACE;
+        *out=static_cast<IMMNotificationClient*>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        auto n=--references;
+        if (!n) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR) override {
+        if (flow==eRender && role==eMultimedia) changed=true;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR,DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY) override { return S_OK; }
+};
+
+struct OutputWatch {
+    IMMDeviceEnumerator* devices;
+    ComPtr<OutputChanges> observer;
+    explicit OutputWatch(IMMDeviceEnumerator* enumerator):devices(enumerator) {
+        observer.Attach(new OutputChanges);
+        check(devices->RegisterEndpointNotificationCallback(observer.Get()));
+    }
+    ~OutputWatch() { devices->UnregisterEndpointNotificationCallback(observer.Get()); }
+};
+
 class Activation final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
     std::atomic<ULONG> references{1};
 public:
@@ -150,11 +190,27 @@ struct Client {
 };
 }
 
-void render(StereoStream& stream, Command command, const Poll& poll) {
+void render(StereoStream& stream, Command command, const Poll& update, ResumeState& saved) {
     ComPtr<IMMDeviceEnumerator> devices;
     check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices)));
+    OutputWatch watch(devices.Get());
+    auto poll=[&](Command& cmd, Status state) {
+        if (!watch.observer->changed) return update(cmd,state);
+        saved={};
+        update(cmd,Status::outputChanged);
+        return false;
+    };
     ComPtr<IMMDevice> endpoint;
     check(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&endpoint));
+    LPWSTR rawId=nullptr;
+    check(endpoint->GetId(&rawId));
+    std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> deviceId(rawId,CoTaskMemFree);
+    const std::wstring outputId(deviceId.get());
+    // Same opt-in as EACCatalog: verified Kaifograd ID/source pair and
+    // duration only. A title hit cannot enable the transient verifier.
+    const bool transients=command.transientPair &&
+        command.source.substr(command.source.find('-')+1)=="117219738" &&
+        std::abs(double(stream.length())/sampleRate-153.6)<=.25;
     DWORD pid=0;
     for (int retry=0; !pid && retry<20; ++retry) {
         if (!poll(command,Status::searching)) return;
@@ -178,20 +234,26 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
     std::vector<float> scratch(2*StereoStream::maxFrames);
     check(input.audio->Start());
 
-    bool reset=true;
-    int64_t matchedAt=0;
+    bool reset=true, trackOpening=true;
+    int64_t matchedAt=0, readySince=0;
     const auto start=GetTickCount64();
     const auto deadline=start+8500;
     bool packets=false,signal=false;
-    while (!matchedAt) {
-        if (!poll(command,Status::searching)) return;
-        if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
-        if (!signal && GetTickCount64()-start>3000) {
-            poll(command,packets?Status::silent:Status::noSamples);
-            return;
+    for (;;) {
+        if (!poll(command,matchedAt?Status::ready:Status::searching)) return;
+        if (matchedAt) {
+            if (command.muted) break;
+            if (now100ns()-readySince>15000000) { poll(command,Status::handoffError); return; }
+        } else {
+            if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
+            if (!signal && GetTickCount64()-start>3000) {
+                poll(command,packets?Status::silent:Status::noSamples);
+                return;
+            }
         }
-        // Some endpoints coalesce event notifications. Drain on a timeout too.
-        if (WaitForSingleObject(input.signal.value,20)==WAIT_FAILED) {
+        // While waiting for the mute ACK, let the mobile gain probe see
+        // real samples, including any fade-in, never a fabricated reference.
+        if (WaitForSingleObject(input.signal.value,matchedAt?2:20)==WAIT_FAILED) {
             poll(command,Status::captureError); return;
         }
         UINT32 frames;
@@ -212,47 +274,54 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
                 }
             }
             check(capture->ReleaseBuffer(frames));
-            if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) reset=true;
-            if (valid) {
-                if (reset) {
-                    const auto ms=command.positionMs+(GetTickCount64()-command.received);
-                    stream.reset(static_cast<int64_t>(ms*sampleRate/1000));
+            const bool gap=!valid || (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY);
+            const int64_t now=now100ns();
+            const auto time=static_cast<int64_t>(stamp);
+            const bool reliable=!(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && time>0 &&
+                                std::abs(now-time)<1000000;
+            const auto end=reliable ? time+frames*10000000LL/sampleRate : now;
+            if (matchedAt) {
+                if (gap) trackOpening=false;
+                if (trackOpening && stream.process(scratch.data(),frames)) matchedAt=end;
+            } else if (valid) {
+                if (reset || gap) {
+                    // Estimate the *beginning* of this packet, not when it was read.
+                    const int64_t elapsed=GetTickCount64()-command.received;
+                    const int64_t age=reliable ? (now-time)*sampleRate/10000000 : frames;
+                    const auto frame=std::max<int64_t>(0,(command.positionMs+elapsed)*sampleRate/1000-age);
+                    const bool same=command.session && saved.session==command.session &&
+                        saved.source==command.source && saved.endpoint==outputId &&
+                        command.reference>0 && std::abs(saved.reference-command.reference)<.0001f;
+                    stream.reset(frame,same?saved.point:EACResume{},command.warm,transients);
                     reset=false;
                 }
                 if (stream.matchCapture(scratch.data(),frames)) {
-                    const int64_t now=now100ns();
-                    const auto end=static_cast<int64_t>(stamp)+frames*10000000LL/sampleRate;
-                    matchedAt=!(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && std::abs(now-end)<1000000
-                        ? end : now;
-                    break;
+                    matchedAt=end;
+                    readySince=now;
                 }
             } else reset=true;
-            if (!poll(command,Status::searching)) return;
-            if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
+            if (!poll(command,matchedAt?Status::ready:Status::searching)) return;
+            if (command.muted || (matchedAt && now-readySince>15000000) ||
+                (!matchedAt && GetTickCount64()>deadline)) break;
             check(capture->GetNextPacketSize(&frames));
         }
     }
     check(input.audio->Stop());
-    // The extension only mutes after a verified match. Don't send an audible
-    // sample until Spotify has acknowledged that change.
-    do {
-        if (!poll(command,Status::ready)) return;
-        if (now100ns()-matchedAt>15000000) { poll(command,Status::handoffError); return; }
-        if (!command.muted) Sleep(2);
-    } while (!command.muted);
-
+    if (!poll(command,Status::ready) || !command.muted) return;
     const int64_t delay=std::max<int64_t>(0,now100ns()-matchedAt);
     if (!stream.advanceLocked(delay*sampleRate/10000000)) { poll(command,Status::ended); return; }
+    ResumeState playing{command.session,command.source,outputId,command.reference,{}};
     bool started=false;
     float level=0;
     while (poll(command,started?Status::live:Status::ready) && command.muted) {
         UINT32 padding=0;
         check(output.audio->GetCurrentPadding(&padding));
-        const UINT32 frames=std::min<UINT32>(capacity-padding,StereoStream::maxFrames);
-        if (frames>=64) {
-            // Advance from verified source frames, never from JS progress.
-            std::fill_n(scratch.data(),frames*2,0.f);
-            if (!stream.process(scratch.data(),frames)) { poll(command,Status::ended); return; }
+        const UINT32 room=std::min<UINT32>(capacity-padding,StereoStream::maxFrames);
+        if (stream.position()>=stream.length()) {
+            if (!padding) { saved={}; poll(command,Status::ended); return; }
+        } else if (room>=64) {
+            const unsigned frames=stream.renderLocked(scratch.data(),room);
+            if (!frames) { poll(command,Status::ended); return; }
             BYTE* buffer;
             check(sink->GetBuffer(frames,&buffer));
             float* samples=reinterpret_cast<float*>(buffer);
@@ -261,12 +330,21 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
             const float step=(command.level-level)/ramp;
             for (unsigned i=0;i<frames;++i) {
                 if (i<ramp) level+=step;
-                samples[2*i]=std::clamp(scratch[2*i]*level,-1.f,1.f);
-                samples[2*i+1]=std::clamp(scratch[2*i+1]*level,-1.f,1.f);
+                const auto remaining=stream.length()-stream.position()+frames-i-1;
+                const float amplitude=level*std::min(1.f,float(remaining)/(sampleRate/200));
+                samples[2*i]=std::clamp(scratch[2*i]*amplitude,-1.f,1.f);
+                samples[2*i+1]=std::clamp(scratch[2*i+1]*amplitude,-1.f,1.f);
             }
             level=command.level;
             check(sink->ReleaseBuffer(frames,0));
-            if (!started) { check(output.audio->Start()); started=true; }
+            if (!started) {
+                check(output.audio->Start());
+                started=true;
+                saved=std::move(playing);
+            }
+            // Do not save an unconfirmed candidate or the unplayed queue.
+            const auto point=stream.bookmark(padding+frames);
+            if (point.frame>0) saved.point=point;
         }
         if (WaitForSingleObject(output.signal.value,120)!=WAIT_OBJECT_0)
             throw std::runtime_error("Output device lost");

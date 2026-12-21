@@ -57,6 +57,39 @@ static void check(unsigned rate) {
     audio=silence;
     assert(stream.process(audio.data(),n));
     assert(std::fabs(audio[0]-pcm[2*(delta+24*n)]/32768.f*.008f)<1e-5f);
+
+    // The device still had a buffer queued at pause. The first matching
+    // stereo buffer after resume is attenuated by Spotify's fade-in.
+    auto input=[&](unsigned at,float gain) {
+        for (unsigned i=0;i<2*n;++i) audio[i]=pcm[2*at+i]/32768.f*gain;
+    };
+    stream.reset(0,{},true);
+    input(317,.5f);
+    assert(stream.matchCapture(audio.data(),n));
+    assert(stream.renderLocked(audio.data(),n)==n);
+    const auto resume=stream.bookmark(n);
+    assert(resume.frame==317+n);
+    stream.reset(resume.frame,resume,true);
+    audio=silence;
+    assert(!stream.matchCapture(audio.data(),n));
+    assert(!stream.renderLocked(audio.data(),n));
+    stream.reset(resume.frame,resume,true);
+    input(resume.frame,.125f);
+    assert(stream.matchCapture(audio.data(),n));
+    assert(std::fabs(stream.bookmark().gain-.5f)<1e-5f);
+    assert(stream.advanceLocked(stream.length()-stream.position()-23));
+    assert(stream.renderLocked(audio.data(),n)==23);
+    assert(!stream.renderLocked(audio.data(),n));
+
+    // A cached opening may have padding longer than a local search band.
+    std::fill_n(pcm.begin(),2*2400,0);
+    pcm[2*2200]=2;
+    StereoStream padded(pcm,rate);
+    padded.reset(0,{},true);
+    input(2400,.6f);
+    assert(padded.matchCapture(audio.data(),n));
+    assert(padded.position()==2400+n);
+
 }
 
 int main() {

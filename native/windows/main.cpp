@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <fstream>
 #include <map>
+#include <set>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -27,35 +28,62 @@ bool fresh() {
     return !stopping && current.serial && GetTickCount64()-current.received<lease;
 }
 
-// A single decoder bounds memory usage and keeps I/O off the render thread.
-// Only the current and upcoming tracks are retained, never the Spotify signal.
+// Two bounded workers let a queue change start the new current request
+// even if an obsolete prefetch is waiting on HTTP. Decode each key once.
+std::set<std::string> loading;
+struct Retry { unsigned count=0; uint64_t after=0; };
+std::map<std::string,Retry> retries;
+bool wanted(const std::string& key) {
+    return !stopping && !key.empty() && ((fresh() && key==current.source) ||
+        (key==current.next && GetTickCount64()-current.received<6500));
+}
+
 void decoder() {
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     std::unique_lock lock(guard);
     while (!stopping) {
-        const bool active=fresh();
-        const auto key=active?current.source:"";
-        // Standby prefetch is refreshed every 3 seconds, not at render cadence.
-        const auto next=(active || GetTickCount64()-current.received<6500)?current.next:"";
         for (auto it=cache.begin(); it!=cache.end();) {
-            if (it->first!=key && it->first!=next) it=cache.erase(it);
+            if (!wanted(it->first)) it=cache.erase(it);
             else ++it;
         }
-        auto wanted=key;
-        if (wanted.empty() || cache.count(wanted)) wanted=next;
-        if (wanted.empty() || cache.count(wanted)) {
+        for (auto it=retries.begin(); it!=retries.end();) {
+            if (!wanted(it->first)) it=retries.erase(it);
+            else ++it;
+        }
+        // Give the active track priority over speculative work.
+        std::string key=fresh() && !current.source.empty() && !cache.count(current.source)
+            ? current.source : current.next;
+        auto retry=retries.find(key);
+        if (!wanted(key) || cache.count(key) || loading.count(key) ||
+            (retry!=retries.end() && GetTickCount64()<retry->second.after)) {
             changed.wait_for(lock,std::chrono::milliseconds(500));
             continue;
         }
+        loading.insert(key);
         lock.unlock();
         std::shared_ptr<StereoStream> song;
-        try { song=loadTrack(wanted); } catch (const std::exception&) {}
+        bool temporary=false, cancelled=false;
+        try {
+            song=loadTrack(key,[&]{
+                std::lock_guard check(guard);
+                cancelled=!wanted(key);
+                return !cancelled;
+            });
+        } catch (const TemporaryDownloadError&) { temporary=true; }
+          catch (const std::exception&) {}
         lock.lock();
-        if ((fresh() && wanted==current.source) ||
-            (wanted==current.next && GetTickCount64()-current.received<6500)) {
-            cache[wanted]=std::move(song);
-            changed.notify_all();
+        loading.erase(key);
+        if (!cancelled && wanted(key)) {
+            auto& attempt=retries[key];
+            constexpr unsigned delays[]={2000,8000,30000};
+            if (temporary && attempt.count<3) {
+                attempt.after=GetTickCount64()+delays[attempt.count++];
+            } else {
+                retries.erase(key);
+                cache[key]=std::move(song);
+            }
         }
+        changed.notify_all();
     }
     lock.unlock();
     CoUninitialize();
@@ -65,6 +93,7 @@ void playback() {
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     std::unique_lock lock(guard);
     uint64_t processed=0;
+    ResumeState saved;
     while (!stopping) {
         changed.wait(lock,[&]{
             return stopping || (fresh() && current.epoch!=processed && !current.source.empty()
@@ -84,7 +113,7 @@ void playback() {
             phase=status=next;
             return true;
         };
-        try { render(*stream,first,poll); }
+        try { render(*stream,first,poll,saved); }
         catch (const std::exception&) {
             poll(first,phase==Status::searching ? Status::captureError : Status::deviceError);
         }
@@ -99,8 +128,14 @@ std::string handle(const std::string& body,const std::string& secret) {
     Command cmd;
     std::string token,extra;
     if (!(input>>token>>cmd.serial>>cmd.epoch>>cmd.source>>cmd.next>>cmd.positionMs>>cmd.muted>>cmd.level)
-        || input>>extra || token!=secret || !cmd.serial || !cmd.epoch || cmd.positionMs>86400000
+        || token!=secret || !cmd.serial || !cmd.epoch || cmd.positionMs>86400000
         || !std::isfinite(cmd.level) || cmd.level<0 || cmd.level>4) return {};
+    // Keep the original eight-field installer probe and old clients valid.
+    if (input>>extra) {
+        if (extra!="sync2" || !(input>>cmd.session>>cmd.reference>>cmd.transientPair) ||
+            !cmd.session || !std::isfinite(cmd.reference) || cmd.reference<0 || cmd.reference>1 ||
+            input>>extra) return {};
+    }
     for (auto key:{&cmd.source,&cmd.next}) {
         if (*key=="-") key->clear();
         else if (!validSource(*key)) return {};
@@ -111,11 +146,19 @@ std::string handle(const std::string& body,const std::string& secret) {
     if (!fresh() || cmd.epoch!=current.epoch || cmd.source!=current.source) {
         if (cmd.muted || (cmd.epoch==current.epoch && !cmd.source.empty())) return "reset";
         status=cmd.source.empty()?Status::idle:Status::loading;
+        auto found=cache.find(cmd.source);
+        if (found!=cache.end()) {
+            cmd.warm=bool(found->second);
+            if (!cmd.warm) cache.erase(found); // A later explicit retry may fetch again.
+        }
+    } else {
+        if (cmd.session!=current.session || cmd.transientPair!=current.transientPair) return "reset";
+        cmd.warm=current.warm;
     }
     current=cmd;
     changed.notify_all();
     static const char* names[]={"idle","loading","searching","ready","live","unavailable","ended","error",
-        "no-session","no-samples","silent","capture-error","device-error","decode-error","handoff-error"};
+        "no-session","no-samples","silent","capture-error","device-error","decode-error","handoff-error","output-changed"};
     return names[static_cast<int>(status)];
 }
 
@@ -181,7 +224,7 @@ int run() {
     local.sin_port=htons(port);
     local.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
     if (bind(server.id,reinterpret_cast<sockaddr*>(&local),sizeof(local)) || listen(server.id,4)) return 3;
-    std::thread loader(decoder),audio(playback);
+    std::thread loader(decoder),spare(decoder),audio(playback);
     for (;;) {
         Socket client{accept(server.id,nullptr,nullptr)};
         if (client.id==INVALID_SOCKET) break;
@@ -191,6 +234,7 @@ int run() {
     changed.notify_all();
     audio.join();
     loader.join();
+    spare.join();
     return 0;
 }
 }

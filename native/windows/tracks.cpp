@@ -33,7 +33,7 @@ struct Http {
     ~Http() { WinHttpCloseHandle(handle); }
 };
 
-std::vector<BYTE> download(const std::string& key) {
+std::vector<BYTE> download(const std::string& key, const std::function<bool()>& selected) {
     if (!validSource(key)) throw std::invalid_argument("Invalid track key");
     const auto dash = key.find('-');
     std::string path = key[0] == 'h' ? "/Hazzz895/FckCensorData" :
@@ -49,18 +49,20 @@ std::vector<BYTE> download(const std::string& key) {
     DWORD block = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES;
     if (!WinHttpSetOption(request.handle, WINHTTP_OPTION_DISABLE_FEATURE, &block, sizeof(block)) ||
         !WinHttpSendRequest(request.handle, nullptr, 0, nullptr, 0, 0, 0) ||
-        !WinHttpReceiveResponse(request.handle, nullptr)) throw std::runtime_error("Download failed");
+        !WinHttpReceiveResponse(request.handle, nullptr)) throw TemporaryDownloadError("Download failed");
     DWORD status = 0, len = sizeof(status);
     if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             nullptr, &status, &len, nullptr) || status != 200)
-        throw std::runtime_error("Track unavailable");
+                             nullptr, &status, &len, nullptr) || status==408 || status==429 || status>=500)
+        throw TemporaryDownloadError("Server temporarily unavailable");
+    if (status!=200) throw std::runtime_error("Track unavailable");
     std::vector<BYTE> bytes;
     BYTE buf[32768];
     DWORD read;
     const auto deadline = GetTickCount64() + 30000;
     for (;;) {
+        if (!selected()) throw std::runtime_error("Queue changed");
         if (GetTickCount64() > deadline || !WinHttpReadData(request.handle, buf, sizeof(buf), &read))
-            throw std::runtime_error("Track read failed");
+            throw TemporaryDownloadError("Track read failed");
         if (!read) break;
         if (bytes.size()+read > 40*1024*1024) throw std::runtime_error("Track too large");
         bytes.insert(bytes.end(), buf, buf+read);
@@ -74,10 +76,10 @@ void check(HRESULT hr) {
 }
 }
 
-std::unique_ptr<StereoStream> loadTrack(const std::string& key) {
+std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::function<bool()>& selected) {
     ComPtr<IStream> memory;
     {
-        const auto bytes = download(key);
+        const auto bytes = download(key,selected);
         memory.Attach(SHCreateMemStream(bytes.data(), static_cast<UINT>(bytes.size())));
         if (!memory) throw std::bad_alloc();
     }
@@ -94,7 +96,9 @@ std::unique_ptr<StereoStream> loadTrack(const std::string& key) {
     check(MFInitMediaTypeFromWaveFormatEx(type.Get(), &format, sizeof(format)));
     check(reader->SetCurrentMediaType(audio, nullptr, type.Get()));
     std::vector<int16_t> pcm;
+    unsigned blocks=0;
     for (;;) {
+        if (blocks++%32==0 && !selected()) throw std::runtime_error("Queue changed");
         ComPtr<IMFSample> sample;
         DWORD flags = 0;
         check(reader->ReadSample(audio, 0, nullptr, &flags, nullptr, &sample));

@@ -13,8 +13,20 @@ struct Command {
     unsigned positionMs = 0;
     bool muted = false;
     float level = 1;
+    // One random-access playback generation survives pause/seek only.
+    uint64_t session = 0;
+    float reference = 0;
+    bool warm = false, transientPair = false;
 };
 
-enum class Status { idle, loading, searching, ready, live, unavailable, ended, error, noSession, noSamples, silent, captureError, deviceError, decodeError, handoffError };
+enum class Status { idle, loading, searching, ready, live, unavailable, ended, error, noSession, noSamples, silent, captureError, deviceError, decodeError, handoffError, outputChanged };
 using Poll = std::function<bool(Command&, Status)>;
-void render(StereoStream& stream, Command command, const Poll& poll);
+// Single playback worker owns this. No samples, disk state or Spotify IDs.
+struct ResumeState {
+    uint64_t session = 0;
+    std::string source;
+    std::wstring endpoint;
+    float reference = 0;
+    EACResume point{};
+};
+void render(StereoStream& stream, Command command, const Poll& poll, ResumeState& saved);

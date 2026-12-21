@@ -10,6 +10,10 @@ StereoStream::StereoStream(std::vector<int16_t> stereo, unsigned rate)
         throw std::invalid_argument("Expected 44.1/48 kHz stereo S16 PCM");
     sync.rate = rate;
     sync.length = static_cast<int64_t>(pcm.size() / 2);
+    // Precompute both candidate starts on the decoder thread. Keep the
+    // uncut PCM: a quiet intro may be music rather than codec padding.
+    leading = EACLeadingSilence(pcm.data(),sync.length,rate);
+    quiet = EACQuietIntro(pcm.data(),sync.length,rate);
     marks.resize(sync.length / EACStride);
     EACIndex(pcm.data(), sync.length, marks.data());
     history.resize(window*2);
@@ -22,15 +26,42 @@ StereoStream::StereoStream(std::vector<int16_t> stereo, unsigned rate)
     reset(0);
 }
 
-void StereoStream::reset(int64_t frame) noexcept {
+void StereoStream::reset(int64_t frame, EACResume resume, bool warm, bool transients) noexcept {
     const auto rate = sync.rate;
     sync = {};
     filled = 0;
     sync.rate = rate;
     sync.length = static_cast<int64_t>(pcm.size() / 2);
+    sync.warmStart = warm;
+    sync.transients = transients;
+    if (resume.frame>0 && resume.frame<sync.length && resume.gain>0 && resume.gain<=1)
+        sync.resume=resume;
     sync.pcm = pcm.data();
     sync.marks = marks.data();
     sync.cursor = frame >= 0 && frame < sync.length ? frame : -1;
+}
+
+EACResume StereoStream::bookmark(unsigned queued) const noexcept {
+    auto point=EACSaveResume(&sync);
+    if (sync.hits==4 && point.frame>0)
+        point.frame=std::max<int64_t>(1,point.frame-queued);
+    return point;
+}
+
+// The WASAPI sink gets only a confirmed track. Drain the final partial
+// packet instead of releasing Spotify up to a device buffer too early.
+unsigned StereoStream::renderLocked(float* output, unsigned frames) noexcept {
+    if (!output || !frames || frames>maxFrames || sync.hits!=4 || sync.cursor<0 ||
+        sync.cursor>=sync.length) return 0;
+    frames=static_cast<unsigned>(std::min<int64_t>(frames,sync.length-sync.cursor));
+    if (frames<64) {
+        for (unsigned i=0;i<frames*2;++i)
+            output[i]=pcm[2*sync.cursor+i]*(sync.gain/32768.f);
+        sync.cursor+=frames;
+        return frames;
+    }
+    std::fill_n(output,frames*2,0.f);
+    return process(output,frames)?frames:0;
 }
 
 bool StereoStream::process(float* audio, unsigned frames) noexcept {
@@ -42,7 +73,26 @@ bool StereoStream::process(float* audio, unsigned frames) noexcept {
         left[i] = audio[2*i];
         right[i] = audio[2*i+1];
     }
-    if (!EACReplace(&sync, left, right, frames)) return false;
+    // With process loopback the new ID is known before we hear its head.
+    // Retry a padded opening only in the first 250 ms, using the same
+    // stereo verifier as an untrimmed warm start. Never play a prediction.
+    const bool opening=sync.warmStart && !sync.hits && !sync.transients &&
+        !sync.resume.frame && sync.cursor>=0 && sync.cursor<sync.rate/4 && frames>=256;
+    bool replaced=false;
+    if (opening) {
+        for (unsigned skip : {leading,quiet}) {
+            if (!skip || sync.cursor+skip+frames>sync.length) continue;
+            EACSync trial=sync;
+            trial.cursor+=skip;
+            if (EACReplace(&trial,left,right,frames)) {
+                sync=trial;
+                replaced=true;
+                break;
+            }
+            if (leading==quiet) break;
+        }
+    }
+    if (!replaced && !EACReplace(&sync,left,right,frames)) return false;
     for (unsigned i = 0; i < frames; ++i) {
         audio[2*i] = left[i];
         audio[2*i+1] = right[i];
@@ -115,7 +165,9 @@ bool StereoStream::matchWindow() noexcept {
     }
     if (confidence<.84f || !(gain>.0005f && gain<4.f)) return false;
     sync.cursor=offset+window;
-    sync.gain=std::min(1.f,gain);
+    sync.gain=sync.resume.gain>0 ? sync.resume.gain : std::min(1.f,gain);
+    sync.level={};
+    sync.level.target=sync.gain;
     sync.hits=4;
     return true;
 }
