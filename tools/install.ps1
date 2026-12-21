@@ -16,8 +16,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$extensionCommit = '23392bcbdc7565334230a7b2faedc097fa976a9d'
-$extensionHash = 'F93B7A74C89BBD271EAF092240EA54CA44F91BC088360873F29FE68134ADE11D'
+$extensionCommit = '580b4ca88590368b4a9cdecc6775e0ae270cda73'
+$extensionHash = 'B271BE26B12F5E3CC39BA1F9F1593D4B2A61F9304CE0A23C25C435D40D2A2ECA'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
@@ -59,7 +59,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битна�
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 # Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
-Say 'Проверяю AntiCensor 2.1.2…'
+Say 'Проверяю AntiCensor 2.2.0…'
 $bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
 $download = $null
 if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
@@ -71,7 +71,7 @@ if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $extensionHas
   Die 'Контрольная сумма AntiCensor.js не совпадает. Скачайте актуальный install.bat отдельно.'
 }
 
-$syncHash = '54A2AD6E098AF35EDC8D76F351186D3A28313B3EBCBAB0E9BC1560DB0692613D'
+$syncHash = '11BFDC50B918A68563FACA3936E1648AE37D72C67B181CDFCA1D490B70764934'
 $syncRoot = Join-Path $env:LOCALAPPDATA 'AntiCensorSync'
 $syncExe = Join-Path $syncRoot 'AntiCensorSync.exe'
 $pairFile = Join-Path $syncRoot 'pair.txt'
