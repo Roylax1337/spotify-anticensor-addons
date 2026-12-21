@@ -16,8 +16,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$extensionCommit = '580b4ca88590368b4a9cdecc6775e0ae270cda73'
-$extensionHash = 'B271BE26B12F5E3CC39BA1F9F1593D4B2A61F9304CE0A23C25C435D40D2A2ECA'
+$extensionCommit = 'ede020d7f4207208575d68e2209b9dd332dd06c4'
+$extensionHash = 'EB7AA5EE00384F0AD1141BACF370B553787F9FF042E624FEBC321110980D8C8F'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
@@ -59,7 +59,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битна�
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 # Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
-Say 'Проверяю AntiCensor 2.2.0…'
+Say 'Проверяю AntiCensor 2.2.1…'
 $bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
 $download = $null
 if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {

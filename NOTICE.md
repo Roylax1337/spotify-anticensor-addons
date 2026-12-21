@@ -29,7 +29,7 @@
 
 ### Отдельная реализация для iOS
 
-[EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor) — самостоятельный нативный проект для Spotify на iOS, автор и разработчик — [Roylax1337](https://github.com/Roylax1337). Из мобильного проекта перенесены ядро сверки EACSync и правила подбора из [EACCatalog.m](https://github.com/Roylax1337/EeveeAntiCensor/blob/5b78cfc482748fcc89a00a9aa0b5588808c6e2fe/Sources/EACCatalog.m). Для ПК правила адаптированы в `tools/index-runtime.js`.
+[EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor) — самостоятельный нативный проект для Spotify на iOS, автор и разработчик — [Roylax1337](https://github.com/Roylax1337). Из мобильного проекта перенесены ядро сверки EACSync и правила подбора из [EACCatalog.m](https://github.com/Roylax1337/EeveeAntiCensor/blob/dd224cb8c5d34db64898c2b66844923f476a35a6/Sources/EACCatalog.m). Для ПК правила адаптированы в `tools/index-runtime.js`.
 
 Обновлённые соответствия Spotify ID и изменения в обработке статусов взяты из [AntiCensor Add-ons 1.3.2](https://github.com/Kochan29k/spotify-anticensor-addons/tree/d7b0ebe1c134d400bcf839110bd111ebd102ad13) проекта Kochan29k.
 
