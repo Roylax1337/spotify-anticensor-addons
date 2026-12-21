@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <cstring>
 #include "tracks.h"
+#include "TrackCache.h"
 
 #ifdef __MINGW32__
 extern "C" HRESULT WINAPI MFCreateMFByteStreamOnStream(IStream*, IMFByteStream**);
@@ -76,13 +77,14 @@ void check(HRESULT hr) {
 }
 }
 
-std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::function<bool()>& selected) {
+static TrackCache disk;
+void initTrackCache(const std::wstring& directory) { disk.init(directory); }
+void clearTrackCache() { disk.clear(); }
+
+static std::unique_ptr<StereoStream> decode(const std::vector<BYTE>& bytes, const std::function<bool()>& selected) {
     ComPtr<IStream> memory;
-    {
-        const auto bytes = download(key,selected);
-        memory.Attach(SHCreateMemStream(bytes.data(), static_cast<UINT>(bytes.size())));
-        if (!memory) throw std::bad_alloc();
-    }
+    memory.Attach(SHCreateMemStream(bytes.data(),static_cast<UINT>(bytes.size())));
+    if (!memory) throw std::bad_alloc();
     ComPtr<IMFByteStream> stream;
     check(MFCreateMFByteStreamOnStream(memory.Get(), &stream));
     ComPtr<IMFSourceReader> reader;
@@ -121,4 +123,19 @@ std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::funct
         check(buffer->Unlock());
     }
     return std::make_unique<StereoStream>(std::move(pcm), sampleRate);
+}
+
+std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::function<bool()>& selected,
+                                       const std::function<bool()>& persist) {
+    if (persist()) {
+        auto bytes=disk.read(key);
+        if (!bytes.empty()) {
+            try { return decode(bytes,selected); }
+            catch (const std::exception&) { if (!selected()) throw; }
+        }
+    }
+    auto bytes=download(key,selected);
+    auto track=decode(bytes,selected);
+    if (selected()) disk.store(key,bytes,persist);
+    return track;
 }

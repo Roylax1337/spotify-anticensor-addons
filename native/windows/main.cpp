@@ -22,7 +22,8 @@ std::condition_variable changed;
 Command current;
 Status status=Status::idle;
 std::map<std::string,std::shared_ptr<StereoStream>> cache;
-bool stopping=false;
+bool stopping=false, clearRequested=false;
+uint64_t cacheRevision=0;
 
 bool fresh() {
     return !stopping && current.serial && GetTickCount64()-current.received<lease;
@@ -42,6 +43,13 @@ void decoder() {
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     std::unique_lock lock(guard);
     while (!stopping) {
+        if (clearRequested) {
+            clearRequested=false;
+            lock.unlock();
+            clearTrackCache();
+            lock.lock();
+            continue;
+        }
         for (auto it=cache.begin(); it!=cache.end();) {
             if (!wanted(it->first)) it=cache.erase(it);
             else ++it;
@@ -60,6 +68,7 @@ void decoder() {
             continue;
         }
         loading.insert(key);
+        const auto revision=cacheRevision;
         lock.unlock();
         std::shared_ptr<StereoStream> song;
         bool temporary=false, cancelled=false;
@@ -68,6 +77,9 @@ void decoder() {
                 std::lock_guard check(guard);
                 cancelled=!wanted(key);
                 return !cancelled;
+            },[&]{
+                std::lock_guard check(guard);
+                return current.diskCache && revision==cacheRevision && !clearRequested;
             });
         } catch (const TemporaryDownloadError&) { temporary=true; }
           catch (const std::exception&) {}
@@ -124,6 +136,13 @@ void playback() {
 }
 
 std::string handle(const std::string& body,const std::string& secret) {
+    if (body==secret+" clear-cache") {
+        std::lock_guard lock(guard);
+        ++cacheRevision;
+        clearRequested=true;
+        changed.notify_all();
+        return "queued";
+    }
     std::istringstream input(body);
     Command cmd;
     std::string token,extra;
@@ -133,8 +152,12 @@ std::string handle(const std::string& body,const std::string& secret) {
     // Keep the original eight-field installer probe and old clients valid.
     if (input>>extra) {
         if (extra!="sync2" || !(input>>cmd.session>>cmd.reference>>cmd.transientPair) ||
-            !cmd.session || !std::isfinite(cmd.reference) || cmd.reference<0 || cmd.reference>1 ||
-            input>>extra) return {};
+            !std::isfinite(cmd.reference) || cmd.reference<0 || cmd.reference>1) return {};
+        if (input>>extra) {
+            if ((extra!="disk" && extra!="memory") || (cmd.source!="-" && !cmd.session)) return {};
+            cmd.diskCache=extra=="disk";
+            if (input>>extra) return {};
+        }
     }
     for (auto key:{&cmd.source,&cmd.next}) {
         if (*key=="-") key->clear();
@@ -212,6 +235,7 @@ int run() {
     if (!size || size>=32768) return 1;
     std::wstring path(file,size);
     path.resize(path.find_last_of(L'\\')+1);
+    initTrackCache(path);
     std::ifstream config((path+L"pair.txt").c_str());
     std::string secret;
     if (!(config>>secret) || secret.size()!=32) return 2;

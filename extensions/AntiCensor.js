@@ -95,18 +95,34 @@ var SWAP=null;
 var NO_SWAP_KEY="anticensor_no_replace";
 function noSwapTracks(){try{var data=JSON.parse(localStorage.getItem(NO_SWAP_KEY)||"[]");return new Set(Array.isArray(data)?data:[])}catch(e){return new Set()}}
 function isNoSwap(id){return !!id&&noSwapTracks().has(id)}
-function setNoSwap(id,disabled){
-  if(!id)return;
-  var tracks=noSwapTracks();
-  if(disabled)tracks.add(id);else tracks.delete(id);
-  try{localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks]))}catch(e){Spicetify.showNotification("Не удалось сохранить настройку трека");return}
-  if(v()===id){
-    if(disabled)release();
-    else if(acAutomatic){var url=swapUrl();if(url)x(url)}
+function acExclusionNames() {
+  try { return JSON.parse(localStorage.getItem("ac_exclusion_names")||"{}")||{}; }
+  catch { return {}; }
+}
+function acSaveExclusions(tracks) {
+  const id=v(), previouslyExcluded=isNoSwap(id);
+  try { localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks])); }
+  catch { Spicetify.showNotification("Не удалось сохранить исключения"); return false; }
+  const names=acExclusionNames(), item=Spicetify.Player.data?.item;
+  for (const key of Object.keys(names)) if (!tracks.has(key)) delete names[key];
+  if (id && tracks.has(id) && item?.name) {
+    names[id]=[item.name,(item.artists||[]).map(a=>a.name).join(", ")].filter(Boolean).join(" · ");
+  }
+  try { localStorage.setItem("ac_exclusion_names",JSON.stringify(names)); } catch {}
+  if (id && previouslyExcluded!==tracks.has(id)) {
+    if (tracks.has(id)) release();
+    else if (acAutomatic && swapUrl()) x(swapUrl());
   }
   paintTrackToggle();
   window.dispatchEvent(new Event("anticensor:preference-changed"));
-  Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Автоматическая замена трека включена");
+  return true;
+}
+function setNoSwap(id,disabled) {
+  if (!id) return;
+  const tracks=noSwapTracks();
+  if (disabled) tracks.add(id); else tracks.delete(id);
+  if (acSaveExclusions(tracks))
+    Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Трек убран из исключений");
 }
 function isKnownNoReplace(id){return spotifyMatchRows.get(id)?.status==="Не совпадает"}
 var acOriginalLookup=E;E=function(id,db){if(isKnownNoReplace(id))return null;return acOriginalLookup(id,db)}
@@ -339,7 +355,7 @@ function acOpenTrackReviewManager(){
 function acDownload(name,value){var blob=new Blob([JSON.stringify(value,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(url)},1000)}
 function acImportFile(title,accept,done){var input=document.createElement("input");input.type="file";input.accept=accept;input.addEventListener("change",function(){var file=input.files&&input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(){try{done(JSON.parse(reader.result))}catch(e){Spicetify.showNotification(title+": "+(e.message||e))}};reader.readAsText(file)});input.click()}
 function acTrackSettings(){var rms={};try{rms=JSON.parse(localStorage.getItem(RMS_KEY)||"{}")||{}}catch(e){};return{exclusions:noSwapTracks().values?Array.from(noSwapTracks()):[],rms:rms}}
-function acImportTrackSettings(data){if(!data||typeof data!=="object"||!Array.isArray(data.exclusions)||!data.exclusions.every(function(id){return typeof id==="string"}))throw new Error("Неверный файл исключений");var rms=data.rms||{};if(!rms||typeof rms!=="object"||Array.isArray(rms))throw new Error("Неверный файл настроек RMS");localStorage.setItem(NO_SWAP_KEY,JSON.stringify(data.exclusions));localStorage.setItem(RMS_KEY,JSON.stringify(rms));paintTrackToggle();rmsApply();Spicetify.showNotification("Исключения и настройки треков импортированы")}
+function acImportTrackSettings(data){if(!data||typeof data!=="object"||!Array.isArray(data.exclusions)||!data.exclusions.every(function(id){return typeof id==="string"}))throw new Error("Неверный файл исключений");var rms=data.rms||{};if(!rms||typeof rms!=="object"||Array.isArray(rms))throw new Error("Неверный файл настроек RMS");if(!acSaveExclusions(new Set(data.exclusions)))return;localStorage.setItem(RMS_KEY,JSON.stringify(rms));paintTrackToggle();rmsApply();Spicetify.showNotification("Исключения и настройки треков импортированы")}
 function toggleAcSettings(){
   var old=acSettingsPopup();if(old){old.remove();return}
   var p=document.createElement("section");p.id="ac-settings-popup";p.setAttribute("role","dialog");p.setAttribute("aria-label","Настройки AntiCensor");
@@ -1355,6 +1371,7 @@ var S=null,p=null;function _(){let e=document.querySelector('[data-testid="volum
 var acPair="__AC_WINDOWS_PAIR__";
 var acPaired=/^[0-9a-f]{32}$/.test(acPair);
 var acSignal=acPaired && localStorage.getItem("ac_engine")!=="compat";
+var acDiskCache=localStorage.getItem("ac_disk_cache")!=="off";
 var acSerial=Date.now()*1000, acNextKey="-";
 function acStamp() {
   acSerial=Math.max(acSerial+1,Date.now()*1000);
@@ -1366,7 +1383,10 @@ function acSource(url) {
 }
 async function acCommand(epoch,key,position,muted,level,next=acNextKey,session=0,reference=0,transients=false) {
   const fields=[acPair,acStamp(),epoch,key,next,Math.max(0,Math.round(position)),Number(muted),level];
-  if (session) fields.push("sync2",session,reference,Number(transients));
+  fields.push("sync2",session,reference,Number(transients),acDiskCache?"disk":"memory");
+  return acPost(fields);
+}
+async function acPost(fields) {
   const abort=new AbortController();
   const timeout=setTimeout(()=>abort.abort(),900);
   try {
@@ -1560,7 +1580,7 @@ function acStartSignal(url,id) {
       acState="Синхронизация";
     } else if (status==="ended") {
       release();
-      acFinished=id;
+      if (position>=2000) acFinished=id;
       return;
     }
     else if (status!=="ready") return stop(status);
@@ -1609,7 +1629,8 @@ function acAudio(url) {
 function acQueueItem() {
   const data=Spicetify.Player.data;
   const listed=data?.nextItems?.[0];
-  const queue=Spicetify.Queue;
+  let queue;
+  try { queue=Spicetify.Queue; } catch { return listed; }
   const unwrap=x=>x?.contextTrack || x?.track || x;
   const current=unwrap(queue?.track)?.uri;
   const queued=unwrap(queue?.nextTracks?.[0]);
@@ -1799,7 +1820,7 @@ function x(url, useTimerOnce=false) {
   function resumed() {
     if (live() && !playing && !audio.paused && !audio.seeking && audio.readyState>=3) started();
   }
-  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:()=>{if (live()) {release();acFinished=id}},error};
+  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:()=>{if (live()) {release();if (player.getProgress()>=2000) acFinished=id}},error};
   for (const [name,fn] of Object.entries(events)) audio.addEventListener(name,fn);
   player.addEventListener("onplaypause",tick);
   const timer=setInterval(tick,120);
@@ -1843,7 +1864,9 @@ function V() {
     const uid=Spicetify.Player.data?.item?.uid;
     if (acTrackId!==v() || (uid && trackUid && uid!==trackUid) ||
         (acFinished && Spicetify.Player.getProgress()<2000)) return change();
-    const rev=Spicetify.Queue?.queueRevision, uri=acQueueItem()?.uri;
+    let rev;
+    try { rev=Spicetify.Queue?.queueRevision; } catch {}
+    const uri=acQueueItem()?.uri;
     if (rev!==queueRevision || uri!==nextUri || performance.now()-refreshed>=3000) {
       queueRevision=rev;
       nextUri=uri;
@@ -1887,6 +1910,14 @@ function acOpenPlayer() {
       .ac-player .ac-choice{display:flex;align-items:center;justify-content:space-between;width:100%;padding:14px 0;font-size:15px;text-align:left}
       .ac-player .ac-choice::after{content:"";flex:none;width:32px;height:16px;border-radius:16px;background:radial-gradient(circle at 8px center,#121212 5px,transparent 6px),#878787}
       .ac-player .ac-choice[aria-checked="true"]::after{background:radial-gradient(circle at 24px center,#121212 5px,transparent 6px),var(--spice-button-active,#1ed760)}
+      .ac-player details{border-top:1px solid #ffffff1a;font-size:14px}
+      .ac-player summary{cursor:pointer;padding:12px 0;font-weight:700}
+      .ac-player details button:not(.ac-choice){padding:8px 0 12px;color:var(--spice-button-active,#1ed760)}
+      .ac-player details button:not(.ac-choice):hover:not(:disabled){text-decoration:underline}
+      .ac-player .ac-list{max-height:160px;overflow:auto}
+      .ac-player .ac-list label{display:flex;align-items:center;gap:12px;cursor:pointer;padding:8px;overflow-wrap:anywhere}
+      .ac-player .ac-list label:hover{background:#ffffff10;border-radius:4px}
+      .ac-player .ac-list input{flex:none;min-width:16px;width:16px;height:16px}
       .ac-player .ac-time{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff20;font-size:14px}
       .ac-player input{min-width:55px;flex:1;accent-color:var(--spice-button-active,#1ed760)}
       .ac-player .ac-time button{min-width:76px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
@@ -1906,10 +1937,80 @@ function acOpenPlayer() {
     <div class="ac-time"><label for="ac-offset">Сдвиг</label>
       <input id="ac-offset" type="range" min="-5000" max="5000" step="50">
       <button title="Сбросить сдвиг" aria-label="Сбросить сдвиг"></button></div>
+    <details class="ac-exclusions" hidden><summary></summary><div class="ac-list"></div>
+      <button class="ac-restore" disabled>Убрать выбранные из исключений</button></details>
+    <details class="ac-library"><summary></summary>
+      <button class="ac-refresh">Проверить обновления каталога</button>
+      <button class="ac-choice ac-disk" role="switch">Кэш замен на диске · до 256 МБ</button>
+      <button class="ac-clear">Очистить кэш замен</button>
+    </details>
     <div class="ac-actions"><button>Настройки</button><button class="ac-switch"></button></div>`;
   const el=sel=>panel.querySelector(sel);
-  const automatic=el(".ac-auto"), skip=el(".ac-skip"), offset=el("input"), reset=el(".ac-time button");
+  const automatic=el(".ac-auto"), skip=el(".ac-skip"), offset=el("#ac-offset"), reset=el(".ac-time button");
   const swap=el(".ac-switch"), status=el("output");
+  const exclusions=el(".ac-exclusions"), list=el(".ac-list"), restore=el(".ac-restore");
+  const disk=el(".ac-disk"), clear=el(".ac-clear");
+  disk.hidden=clear.hidden=!acPaired;
+  let previousIds="";
+  function paintLibrary() {
+    disk.setAttribute("aria-checked",String(acDiskCache));
+    const tracks=noSwapTracks(), ids=[...tracks].join(",");
+    const count="Треков в каталоге · "+MI.length;
+    if (el(".ac-library summary").textContent!==count) el(".ac-library summary").textContent=count;
+    exclusions.hidden=!tracks.size;
+    if (previousIds===ids) return;
+    previousIds=ids;
+    el(".ac-exclusions summary").textContent="Исключения · "+tracks.size;
+    const names=acExclusionNames();
+    const rows=[...tracks].map(id=>{
+      const match=spotifyMatchRows.get(id);
+      const caption=names[id] || [match?.spotify_title,match?.artists?.join(", ")].filter(Boolean).join(" · ") || id;
+      return {id,caption};
+    }).sort((a,b)=>a.caption.localeCompare(b.caption,"ru"));
+    list.replaceChildren();
+    for (const {id,caption} of rows) {
+      const row=document.createElement("label"), box=document.createElement("input");
+      box.type="checkbox";
+      box.value=id;
+      row.append(box,document.createTextNode(caption));
+      list.append(row);
+    }
+    restore.disabled=true;
+  }
+  list.onchange=()=>{restore.disabled=!list.querySelector("input:checked")};
+  restore.onclick=()=>{
+    const selected=[...list.querySelectorAll("input:checked")];
+    if (!selected.length || !confirm("Убрать из исключений выбранные треки ("+selected.length+")?")) return;
+    const tracks=noSwapTracks();
+    for (const box of selected) tracks.delete(box.value);
+    acSaveExclusions(tracks);
+    paint();
+  };
+  disk.onclick=()=>{
+    localStorage.setItem("ac_disk_cache",acDiskCache?"off":"on");
+    acDiskCache=!acDiskCache;
+    paintLibrary();
+  };
+  clear.onclick=async()=>{
+    clear.disabled=true;
+    try {
+      if (await acPost([acPair,"clear-cache"])!=="queued") throw Error();
+      Spicetify.showNotification("Очистка кэша замен запущена");
+    } catch { Spicetify.showNotification("Модуль Windows недоступен"); }
+    finally { clear.disabled=false; }
+  };
+  const refresh=el(".ac-refresh");
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    refresh.textContent="Проверка…";
+    try {
+      const result=await window.__AC_INDEX_UPDATER.check();
+      const labels={"up to date":"Каталог актуален","updated automatically":"Каталог обновлён",
+        "update available":"Доступно обновление","update dismissed":"Обновление отложено"};
+      Spicetify.showNotification(labels[result?.status] || "Не удалось обновить каталог");
+      if (result?.status==="update available") modal.hide();
+    } finally { refresh.disabled=false; refresh.textContent="Проверить обновления каталога"; }
+  };
   const signal=el(".ac-signal");
   const issue=el(".ac-issue"), mark=el(".ac-mark");
   el(".ac-issue button").onclick=()=>{
@@ -1929,6 +2030,7 @@ function acOpenPlayer() {
     paint();
   };
   function paint() {
+    paintLibrary();
     const item=Spicetify.Player.data?.item, id=v(), excluded=isNoSwap(id);
     const available=!!(id && swapUrl());
     const art=el("img");

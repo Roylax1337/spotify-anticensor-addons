@@ -11,4 +11,7 @@ bool validSource(const std::string& key);
 struct TemporaryDownloadError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
-std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::function<bool()>& selected);
+void initTrackCache(const std::wstring& directory);
+void clearTrackCache();
+std::unique_ptr<StereoStream> loadTrack(const std::string& key, const std::function<bool()>& selected,
+                                       const std::function<bool()>& persist);

@@ -3,6 +3,7 @@
 var acPair="__AC_WINDOWS_PAIR__";
 var acPaired=/^[0-9a-f]{32}$/.test(acPair);
 var acSignal=acPaired && localStorage.getItem("ac_engine")!=="compat";
+var acDiskCache=localStorage.getItem("ac_disk_cache")!=="off";
 var acSerial=Date.now()*1000, acNextKey="-";
 function acStamp() {
   acSerial=Math.max(acSerial+1,Date.now()*1000);
@@ -14,7 +15,10 @@ function acSource(url) {
 }
 async function acCommand(epoch,key,position,muted,level,next=acNextKey,session=0,reference=0,transients=false) {
   const fields=[acPair,acStamp(),epoch,key,next,Math.max(0,Math.round(position)),Number(muted),level];
-  if (session) fields.push("sync2",session,reference,Number(transients));
+  fields.push("sync2",session,reference,Number(transients),acDiskCache?"disk":"memory");
+  return acPost(fields);
+}
+async function acPost(fields) {
   const abort=new AbortController();
   const timeout=setTimeout(()=>abort.abort(),900);
   try {
@@ -208,7 +212,7 @@ function acStartSignal(url,id) {
       acState="Синхронизация";
     } else if (status==="ended") {
       release();
-      acFinished=id;
+      if (position>=2000) acFinished=id;
       return;
     }
     else if (status!=="ready") return stop(status);

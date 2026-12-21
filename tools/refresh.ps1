@@ -192,18 +192,34 @@ var SWAP=null;
 var NO_SWAP_KEY="anticensor_no_replace";
 function noSwapTracks(){try{var data=JSON.parse(localStorage.getItem(NO_SWAP_KEY)||"[]");return new Set(Array.isArray(data)?data:[])}catch(e){return new Set()}}
 function isNoSwap(id){return !!id&&noSwapTracks().has(id)}
-function setNoSwap(id,disabled){
-  if(!id)return;
-  var tracks=noSwapTracks();
-  if(disabled)tracks.add(id);else tracks.delete(id);
-  try{localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks]))}catch(e){Spicetify.showNotification("Не удалось сохранить настройку трека");return}
-  if(v()===id){
-    if(disabled)release();
-    else if(acAutomatic){var url=swapUrl();if(url)x(url)}
+function acExclusionNames() {
+  try { return JSON.parse(localStorage.getItem("ac_exclusion_names")||"{}")||{}; }
+  catch { return {}; }
+}
+function acSaveExclusions(tracks) {
+  const id=v(), previouslyExcluded=isNoSwap(id);
+  try { localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks])); }
+  catch { Spicetify.showNotification("Не удалось сохранить исключения"); return false; }
+  const names=acExclusionNames(), item=Spicetify.Player.data?.item;
+  for (const key of Object.keys(names)) if (!tracks.has(key)) delete names[key];
+  if (id && tracks.has(id) && item?.name) {
+    names[id]=[item.name,(item.artists||[]).map(a=>a.name).join(", ")].filter(Boolean).join(" · ");
+  }
+  try { localStorage.setItem("ac_exclusion_names",JSON.stringify(names)); } catch {}
+  if (id && previouslyExcluded!==tracks.has(id)) {
+    if (tracks.has(id)) release();
+    else if (acAutomatic && swapUrl()) x(swapUrl());
   }
   paintTrackToggle();
   window.dispatchEvent(new Event("anticensor:preference-changed"));
-  Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Автоматическая замена трека включена");
+  return true;
+}
+function setNoSwap(id,disabled) {
+  if (!id) return;
+  const tracks=noSwapTracks();
+  if (disabled) tracks.add(id); else tracks.delete(id);
+  if (acSaveExclusions(tracks))
+    Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Трек убран из исключений");
 }
 function isKnownNoReplace(id){return spotifyMatchRows.get(id)?.status==="Не совпадает"}
 var acOriginalLookup=E;E=function(id,db){if(isKnownNoReplace(id))return null;return acOriginalLookup(id,db)}
@@ -436,7 +452,7 @@ function acOpenTrackReviewManager(){
 function acDownload(name,value){var blob=new Blob([JSON.stringify(value,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(url)},1000)}
 function acImportFile(title,accept,done){var input=document.createElement("input");input.type="file";input.accept=accept;input.addEventListener("change",function(){var file=input.files&&input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(){try{done(JSON.parse(reader.result))}catch(e){Spicetify.showNotification(title+": "+(e.message||e))}};reader.readAsText(file)});input.click()}
 function acTrackSettings(){var rms={};try{rms=JSON.parse(localStorage.getItem(RMS_KEY)||"{}")||{}}catch(e){};return{exclusions:noSwapTracks().values?Array.from(noSwapTracks()):[],rms:rms}}
-function acImportTrackSettings(data){if(!data||typeof data!=="object"||!Array.isArray(data.exclusions)||!data.exclusions.every(function(id){return typeof id==="string"}))throw new Error("Неверный файл исключений");var rms=data.rms||{};if(!rms||typeof rms!=="object"||Array.isArray(rms))throw new Error("Неверный файл настроек RMS");localStorage.setItem(NO_SWAP_KEY,JSON.stringify(data.exclusions));localStorage.setItem(RMS_KEY,JSON.stringify(rms));paintTrackToggle();rmsApply();Spicetify.showNotification("Исключения и настройки треков импортированы")}
+function acImportTrackSettings(data){if(!data||typeof data!=="object"||!Array.isArray(data.exclusions)||!data.exclusions.every(function(id){return typeof id==="string"}))throw new Error("Неверный файл исключений");var rms=data.rms||{};if(!rms||typeof rms!=="object"||Array.isArray(rms))throw new Error("Неверный файл настроек RMS");if(!acSaveExclusions(new Set(data.exclusions)))return;localStorage.setItem(RMS_KEY,JSON.stringify(rms));paintTrackToggle();rmsApply();Spicetify.showNotification("Исключения и настройки треков импортированы")}
 function toggleAcSettings(){
   var old=acSettingsPopup();if(old){old.remove();return}
   var p=document.createElement("section");p.id="ac-settings-popup";p.setAttribute("role","dialog");p.setAttribute("aria-label","Настройки AntiCensor");

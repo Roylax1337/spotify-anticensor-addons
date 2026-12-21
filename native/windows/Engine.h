@@ -16,7 +16,7 @@ struct Command {
     // One random-access playback generation survives pause/seek only.
     uint64_t session = 0;
     float reference = 0;
-    bool warm = false, transientPair = false;
+    bool warm = false, transientPair = false, diskCache = false;
 };
 
 enum class Status { idle, loading, searching, ready, live, unavailable, ended, error, noSession, noSamples, silent, captureError, deviceError, decodeError, handoffError, outputChanged };
