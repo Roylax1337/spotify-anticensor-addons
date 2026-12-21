@@ -17,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 
 bool validSource(const std::string& key) {
     auto dash = key.find('-');
-    if (dash == std::string::npos || key.size() <= dash+1 || key.size() > dash+13) return false;
+    if (dash == std::string::npos || key.size() <= dash+1 || key.size() > dash+16) return false;
     if (key.substr(0, dash) != "h" &&
         (dash < 1 || dash > 3 || key.find_first_not_of("0123456789") != dash)) return false;
     return key.find_first_not_of("0123456789", dash+1) == std::string::npos;

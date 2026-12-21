@@ -9,7 +9,7 @@ function acStamp() {
   return acSerial;
 }
 function acSource(url) {
-  const match=String(url).match(/^https:\/\/raw\.githubusercontent\.com\/(?:Hazzz895\/FckCensorData|fcensor-data\/FkCensorData_(\d{1,3}))\/(?:refs\/heads\/)?main\/tracks\/(\d{1,12})$/i);
+  const match=String(url).match(/^https:\/\/raw\.githubusercontent\.com\/(?:Hazzz895\/FckCensorData|fcensor-data\/FkCensorData_(\d{1,3}))\/(?:refs\/heads\/)?main\/tracks\/(\d{1,15})$/i);
   return match ? (match[1]||"h")+"-"+match[2] : "-";
 }
 async function acCommand(epoch,key,position,muted,level,next=acNextKey) {

@@ -41,15 +41,6 @@
     recordError("unhandledrejection", event.reason);
   });
 
-  function normalize(value) {
-    return (value || "").toLowerCase().normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
-      .replace(/\s+-\s+.*$/, " ")
-      .replace(/[^\p{L}\p{Nd}]+/gu, " ")
-      .replace(/\s+/g, " ").trim();
-  }
-
   function validUrl(value) {
     try {
       var url = new URL(value);
@@ -63,16 +54,19 @@
 
   function validTrack(track) {
     return track && /^\d+$/.test(String(track.id)) &&
-      typeof track.t === "string" && !!normalize(track.t) &&
+      typeof track.t === "string" && !!NR(track.t) &&
       Array.isArray(track.a) && track.a.some(function (artist) {
-        return typeof artist === "string" && !!normalize(artist);
-      }) && validUrl(track.u);
+        return typeof artist === "string" && !!NR(artist);
+      }) && validUrl(track.u) &&
+      (track.durationMs == null || (Number.isFinite(track.durationMs) && track.durationMs >= 0 && track.durationMs < 86400000)) &&
+      (track.fallback == null || typeof track.fallback === "boolean");
   }
 
   function readMetadata(readme, format) {
     var metadata = new Map();
     if (format === "html") {
-      var doc = new DOMParser().parseFromString(readme, "text/html");
+      // Literal </3 in a title otherwise starts a bogus HTML comment.
+      var doc = new DOMParser().parseFromString(readme.replace(/<\/(?=\d)/g,"&lt;/"), "text/html");
       doc.querySelectorAll("tr").forEach(function (row) {
         var cells = row.querySelectorAll("td");
         if (cells.length < 3) return;
@@ -126,7 +120,7 @@
           const record = group.tracks?.[id];
           if (!metadata.has(id) && typeof record?.title === "string" && Array.isArray(record.artists)) {
             const names = record.artists.map(a=>typeof a==="string" ? a : a?.name).filter(a=>typeof a==="string" && a);
-            if (names.length) metadata.set(id,{t:record.title, a:names});
+            if (names.length) metadata.set(id,{t:record.title, a:names, fallback:true});
           }
         });
       });
@@ -178,7 +172,7 @@
     sources.forEach(function (source) {
       source.durations.forEach((value,id)=>durations.set(id,value));
       source.metadata.forEach(function (value, id) {
-        if (!metadata.has(id)) metadata.set(id, value);
+        if (!metadata.has(id) || (metadata.get(id).fallback && !value.fallback)) metadata.set(id, value);
       });
       source.urls.forEach(function (value, id) {
         if (!urls.has(id)) urls.set(id, value);
@@ -188,7 +182,8 @@
     metadata.forEach(function (value, id) {
       var url = urls.get(id);
       if (!url) return;
-      var row = { id: id, t: normalize(value.t), a: value.a.map(normalize).filter(Boolean), u: url, durationMs: durations.get(id) || 0 };
+      var row = { id: id, t: value.t.trim(), a: value.a.map(a=>a.trim()).filter(Boolean),
+        u: url, durationMs: durations.get(id) || 0, fallback: !!value.fallback };
       if (validTrack(row)) rows.push(row);
     });
     rows.sort(function (a, b) { return a.id.localeCompare(b.id); });
@@ -198,7 +193,7 @@
 
   function currentSnapshot() {
     return MI.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url, durationMs: track.durationMs || 0 };
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url, durationMs: track.durationMs || 0, fallback: !!track.fallback };
     }).filter(validTrack).sort(function (a, b) { return a.id.localeCompare(b.id); });
   }
 
@@ -212,7 +207,9 @@
       if (seen.has(match.spotify_id)) throw new Error("Duplicate Spotify ID in manual matches");
       seen.add(match.spotify_id);
       const row = { spotify_id: String(match.spotify_id), yandex_id: String(match.yandex_id) };
-      if (match.status === "Не совпадает") row.status = match.status;
+      if (match.status != null) row.status = String(match.status);
+      if (match.spotify_title != null) row.spotify_title = String(match.spotify_title);
+      if (Array.isArray(match.artists)) row.artists = match.artists.map(String).filter(Boolean);
       result.push(row);
     });
     return result.sort(function (a, b) { return a.spotify_id.localeCompare(b.spotify_id); });
@@ -250,7 +247,7 @@
 
   function applySnapshot(rows, matches) {
     MI = rows.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u, durationMs: track.durationMs || 0 };
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u, durationMs: track.durationMs || 0, fallback: !!track.fallback };
     });
     SPOTIFY_MATCHES = matches;
     indexTracks();
@@ -325,8 +322,14 @@
   function restorePending() {
     try {
       var pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
-      if (pending && Array.isArray(pending.data) && pending.data.every(validTrack) &&
-          Array.isArray(pending.matches)) showNotice(pending);
+      if (!pending) return;
+      if (pending.build!==BUILD_VERSION || !Array.isArray(pending.data) ||
+          pending.data.length<100 || !pending.data.every(validTrack)) {
+        localStorage.removeItem(PENDING_KEY);
+        return;
+      }
+      pending.matches=normalizeMatches(pending.matches);
+      showNotice(pending);
     } catch (error) {
       recordError("restore-pending-update", error);
       try { localStorage.removeItem(PENDING_KEY); } catch (ignored) {}
@@ -341,6 +344,8 @@
       var nextFingerprint = JSON.stringify({ data: rows, matches: matches });
       var currentFingerprint = JSON.stringify({ data: currentSnapshot(), matches: currentMatches() });
       if (nextFingerprint === currentFingerprint) {
+        localStorage.removeItem(PENDING_KEY);
+        removeNotice();
         lastCheck = { status: "up to date", checkedAt: new Date().toISOString(), tracks: rows.length, matches: matches.length };
         return lastCheck;
       }
@@ -349,7 +354,7 @@
         lastCheck = { status: "update dismissed", checkedAt: new Date().toISOString(), tracks: rows.length, matches: matches.length };
         return lastCheck;
       }
-      var pending = { fingerprint: nextFingerprint, data: rows, matches: matches };
+      var pending = { build: BUILD_VERSION, fingerprint: nextFingerprint, data: rows, matches: matches };
       localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
       if (updateBehavior() === "auto") {
         acceptSnapshot(rows, matches);
@@ -387,8 +392,25 @@
     importSnapshot: function (snapshot) {
       if (!snapshot || !Array.isArray(snapshot.tracks) || snapshot.tracks.length < 100 ||
           !snapshot.tracks.every(validTrack)) throw new Error("Invalid imported track database");
-      var matches = normalizeMatches(snapshot.matches);
-      acceptSnapshot(snapshot.tracks, matches);
+      // Older exports stripped edition labels and review status. Restore only
+      // known metadata. Do not revive stale, unlabelled mappings over a reviewed ID.
+      const tracks = snapshot.tracks.map(track=>{
+        if (typeof track.fallback==="boolean") return track;
+        const known=tracksById.get(String(track.id));
+        if (known && known.u===track.u) return {...known};
+        if (Array.isArray(track.v) && track.v.length)
+          return {...track,t:[track.t,...track.v].join(" "),fallback:false};
+        return {...track,fallback:false};
+      });
+      const matches=normalizeMatches(snapshot.matches).map(row=>{
+        const known=spotifyMatchRows.get(row.spotify_id);
+        if (!known) return row;
+        if (known.status==="Не совпадает" || !row.status) return {...known};
+        if (known.yandex_id!==row.yandex_id) return row;
+        return {...known,...row};
+      });
+      acceptSnapshot(tracks,matches);
+      removeNotice();
       lastCheck = { status: "imported locally", checkedAt: new Date().toISOString(), tracks: snapshot.tracks.length, matches: matches.length };
       return this.status();
     },
@@ -427,7 +449,11 @@
       localStorage.setItem(BEHAVIOR_KEY, value);
       if (value === "auto") {
         var pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
-        if (pending && pending.data && pending.matches) acceptSnapshot(pending.data, normalizeMatches(pending.matches));
+        if (pending?.build===BUILD_VERSION && Array.isArray(pending.data) &&
+            pending.data.length>=100 && pending.data.every(validTrack)) {
+          acceptSnapshot(pending.data,normalizeMatches(pending.matches));
+          removeNotice();
+        }
       }
       return value;
     },

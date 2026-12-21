@@ -20,8 +20,6 @@
   function norm(s) {
     return (s || "").toLowerCase().normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
-      .replace(/\s+-\s+.*$/, " ")
       .replace(/[^\p{L}\p{Nd}]+/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
@@ -58,7 +56,8 @@
     if (window.__AC_LOOKUP) return !!window.__AC_LOOKUP(id,title,artists,durationMs);
     if (id && dbReady().has(id)) return true;
     const hits = indexReady() && byName.get(norm(title));
-    return !!hits && hits.some(r=>r.a.some(a=>artists.some(x=>norm(x)===norm(a))));
+    const matches=(hits||[]).filter(r=>r.a.some(a=>artists.some(x=>norm(x)===norm(a))));
+    return new Set(matches.map(r=>r.u)).size===1;
   }
 
   function trackId(value) {
@@ -137,7 +136,7 @@
   function markPlayer() {
     const item=window.Spicetify?.Player?.data?.item;
     const id=trackId(item?.uri);
-    const available=id && hasReplacement(id,item.name,(item.artists||[]).map(a=>a.name),item.duration?.milliseconds||item.durationMs);
+    const available=id && hasReplacement(id,item.name,(item.artists||[]).map(a=>a?.name||a),item.duration?.milliseconds||item.durationMs||item.duration_ms||item.duration);
     const state=available ? (window.__AC_M?.().ses?"live":"available") : null;
     for (const root of document.querySelectorAll(PLAYER)) {
       if (root.querySelector(PLAYER)) continue;

@@ -38,6 +38,7 @@ $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom
     a  = @($x.a | ForEach-Object { [string]$_ })
     u  = [string]$x.url
     durationMs = [int]$x.durationMs
+    fallback = [bool]$x.fallback
   }
 }
 $rows = @($indexRows)
@@ -204,9 +205,9 @@ function setNoSwap(id,disabled){
   window.dispatchEvent(new Event("anticensor:preference-changed"));
   Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Автоматическая замена трека включена");
 }
-function isKnownNoReplace(id){var row=(window.__AC_SPOTIFY_MATCHES||[]).find(function(match){return match.spotify_id===String(id||"")});return !!(row&&row.status==="Не совпадает")}
+function isKnownNoReplace(id){return spotifyMatchRows.get(id)?.status==="Не совпадает"}
 var acOriginalLookup=E;E=function(id,db){if(isKnownNoReplace(id))return null;return acOriginalLookup(id,db)}
-function swapUrl(){try{var id=v(),db=window.__AC_DB;if(isKnownNoReplace(id))return null;return E(id,db)||(w().has(id)?null:FI())}catch(e){return null}}
+function swapUrl(){try{return v()?FI():null}catch(e){return null}}
 var AC_PREFS_KEY="ac_ui_settings",AC_DEFAULTS={colorEnabled:true,color:"#1ed760",opacity:94,buttonBackground:false,showEx:false,showEXPLT:true,showRMS:false,showReviewQuick:false,showBadgeOutline:true,showFakeE:true,highlightEx:true,highlightEXPLT:true,highlightVolume:true,highlightProgress:true,highlightIcons:true,highlightTrackRows:true,highlightBadgeOutline:true,highlightFakeE:true};
 function acPrefs(){var p={};try{p=JSON.parse(localStorage.getItem(AC_PREFS_KEY)||"{}")||{}}catch(e){};var d=Object.assign({},AC_DEFAULTS,p);if(!/^#[0-9a-f]{6}$/i.test(d.color))d.color=AC_DEFAULTS.color;d.opacity=isFinite(Number(d.opacity))?Math.max(25,Math.min(100,Number(d.opacity))):AC_DEFAULTS.opacity;Object.keys(AC_DEFAULTS).filter(function(k){return k!=="color"&&k!=="opacity"}).forEach(function(k){d[k]=d[k]!==false});return d}
 function acAccent(){var p=acPrefs();return p.colorEnabled?p.color:"#b3b3b3"}
@@ -269,7 +270,7 @@ function acCollectDiagnosticReport(){
   var uri=item&&item.uri||"",id=uri.split(":").pop()||null;
   var noReplaceRule=(window.__AC_SPOTIFY_MATCHES||[]).find(function(rule){return rule.spotify_id===String(id||"")&&rule.status==="Не совпадает"})||null;
   var artists=item&&Array.isArray(item.artists)?item.artists.map(function(a){return a&&a.name||""}).filter(Boolean):[];
-  var lookup=null;try{if(item&&window.__AC_LOOKUP_DIAG)lookup=window.__AC_LOOKUP_DIAG(id,item.name,artists)}catch(e){lookup={error:String(e&&e.message||e)}}
+  var lookup=null;try{if(item&&window.__AC_LOOKUP_DIAG)lookup=window.__AC_LOOKUP_DIAG(id,item.name,artists,acDuration(item))}catch(e){lookup={error:String(e&&e.message||e)}}
   var legacyDb=window.__AC_DB||null,legacyOverrides={},legacyBlacklist=[],legacyUrl=null,overrideUrl=null,legacyTrackCount=null;
   try{legacyOverrides=typeof y==="function"?y():{}}catch(e){}
   try{legacyBlacklist=typeof w==="function"?Array.from(w()):[]}catch(e){}
@@ -368,7 +369,7 @@ function acMaybeQueueAmbiguousTrack(){
   try{
     var id=v(),item=Spicetify.Player.data&&Spicetify.Player.data.item;
     if(!id||!item||!Spicetify.Player.isPlaying()||SES||isNoSwap(id)||isKnownNoReplace(id)||swapUrl()||AC_REVIEW_AUTO_SEEN[id])return;
-    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",Array.isArray(item.artists)?item.artists.map(function(artist){return artist&&artist.name||artist}):[]);
+    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",Array.isArray(item.artists)?item.artists.map(function(artist){return artist&&artist.name||artist}):[],acDuration(item));
     if(!lookup||lookup.reason!=="ambiguous-multiple-replacements"||!(lookup.titleAndArtistCandidates>0)||!(lookup.uniqueReplacementUrls>1))return;
     AC_REVIEW_AUTO_SEEN[id]=true;
     acAddCurrentTrackToReviewQueue();
@@ -499,7 +500,7 @@ function toggleAcSettings(){
   var dbButtons=document.createElement("div");dbButtons.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
   function actionButton(text,fn){var b=document.createElement("button");b.type="button";b.textContent=text;b.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";b.addEventListener("click",fn);dbButtons.appendChild(b)}
   actionButton("Экспорт баз",function(){var updater=window.__AC_INDEX_UPDATER;if(!updater){Spicetify.showNotification("Модуль баз недоступен");return}acDownload("anticensor-databases.json",{format:"anticensor-databases",version:1,exportedAt:new Date().toISOString(),snapshot:updater.exportSnapshot()})});
-  actionButton("Импорт баз",function(){acImportFile("Импорт баз","application/json,.json",function(data){if(!data||data.format!=="anticensor-databases"||!data.snapshot)throw new Error("Файл не является экспортом баз AntiCensor");window.__AC_INDEX_UPDATER.importSnapshot(data.snapshot);paintAcSettings(values);Spicetify.showNotification("Базы импортированы")})});
+  actionButton("Импорт баз",function(){acImportFile("Импорт баз","application/json,.json",function(data){if(!data||data.format!=="anticensor-databases"||!data.snapshot)throw new Error("Файл не является экспортом баз AntiCensor");if(!confirm("Заменить текущую базу треков и соответствий данными из этой копии?"))return;window.__AC_INDEX_UPDATER.importSnapshot(data.snapshot);paintAcSettings(values);Spicetify.showNotification("Базы импортированы")})});
   section.appendChild(dbButtons);
   subhead("Исключения и настройки треков");
   var trackButtons=document.createElement("div");trackButtons.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
@@ -763,7 +764,7 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="2.1.1";' + "`n" + $js
+$js = 'window.__AC_VERSION="2.1.2";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))

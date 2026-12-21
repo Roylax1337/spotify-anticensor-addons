@@ -7,25 +7,16 @@ $root = Split-Path -Parent $PSScriptRoot
 $outFile = Join-Path $root 'data\merged.json'
 New-Item -ItemType Directory -Force (Split-Path -Parent $outFile) | Out-Null
 
-function Norm([string]$s) {
-  if (-not $s) { return '' }
-  $s = $s.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
-  $s = [regex]::Replace($s, '\p{Mn}', '')
-  $s = [regex]::Replace($s, '\([^)]*\)|\[[^\]]*\]', ' ')
-  $s = [regex]::Replace($s, '\s+-\s+.*$', ' ')
-  $s = [regex]::Replace($s, '[^\p{L}\p{Nd}]+', ' ')
-  return ([regex]::Replace($s, '\s+', ' ')).Trim()
-}
-
 $meta = @{}
 $urls = @{}
 $durations = @{}
 
-function AddMeta([string]$id, [string]$title, [string[]]$artists) {
-  $t = Norm $title
-  $a = @($artists | ForEach-Object { Norm $_ } | Where-Object { $_ -ne '' })
-  if (-not $t -or $a.Count -eq 0) { return }
-  if (-not $meta.ContainsKey($id)) { $meta[$id] = @{ t = $t; a = $a } }
+# Keep edition labels intact. The same lookup code normalizes bundled and live rows.
+function AddMeta([string]$id, [string]$title, [string[]]$artists, [bool]$fallback = $false) {
+  $t = $title.Trim()
+  $a = @($artists | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
+  if ($t -notmatch '[\p{L}\p{Nd}]' -or $a.Count -eq 0) { return }
+  if (-not $meta.ContainsKey($id)) { $meta[$id] = @{ t = $t; a = $a; fallback = $fallback } }
 }
 
 # метаданные: название и исполнители из README баз
@@ -73,7 +64,7 @@ function LoadUrls([string]$manifestUrl) {
           $record = $src.tracks.PSObject.Properties[$id].Value
           if ($record.title -and $record.artists) {
             $artists = @($record.artists | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.name } })
-            AddMeta $id $record.title $artists
+            AddMeta $id $record.title $artists $true
           }
         }
       }
@@ -94,7 +85,7 @@ foreach ($id in ($meta.Keys | Sort-Object)) {
       $url.Scheme -ne 'https' -or $url.Host -ne 'raw.githubusercontent.com') {
     throw "Refusing unapproved replacement URL for track $id"
   }
-  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri; durationMs = [int]$durations[$id] })
+  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri; durationMs = [int]$durations[$id]; fallback = $meta[$id].fallback })
 }
 "matched: $($out.Count)"
 

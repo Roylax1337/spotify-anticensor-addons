@@ -1,7 +1,7 @@
 // Spotify owns the timeline. Keep its stream audible until the second source
 // is playing at the right position and Spotify confirms the mute.
 var acAutomatic = localStorage.getItem("ac_mode") !== "spotify";
-var acState = "Spotify", acIssue = "", acOffset = 0, acTrackId = null;
+var acPlayingUrl = null, acState = "Spotify", acIssue = "", acOffset = 0, acTrackId = null;
 function acPosition() {
   return Spicetify.Player.getProgress()/1000 + acOffset/1000;
 }
@@ -26,8 +26,7 @@ function acAudio(url) {
 function acPreload() {
   const item = Spicetify.Player.data?.nextItems?.[0];
   const id = item && f(item.uri || "");
-  const url = acAutomatic && id && !isNoSwap(id) && !isKnownNoReplace(id) &&
-    (E(id,window.__AC_DB) || (!w().has(id) && FN(item)));
+  const url = acAutomatic && id && !isNoSwap(id) && FN(item);
   if (acSignal) {
     acNextKey=acSource(url);
     if (!r && acNextKey!=="-") acStopSignal(acNextKey);
@@ -66,6 +65,7 @@ function release() {
   acOriginal();
   acDispose(r);
   r = null;
+  acPlayingUrl = null;
   acState = "Spotify";
   acIssue = "";
   paintSwap();
@@ -80,6 +80,7 @@ function x(url, useTimerOnce=false) {
   release();
   const id = v(), gen = GEN, player = Spicetify.Player;
   if (!id || !url || isNoSwap(id) || isKnownNoReplace(id)) return;
+  acPlayingUrl=url;
   if (acSignal && !useTimerOnce) return acStartSignal(url,id);
   if (s && m===url && !s.error) {
     r=s;
@@ -223,8 +224,9 @@ function V() {
     },60);
   }
   window.addEventListener("anticensor:index-changed",()=>{
-    if (isKnownNoReplace(v())) release();
-    else if (!r && acAutomatic && !acIssue) change(true);
+    const url=swapUrl();
+    if (r && acPlayingUrl!==url) release();
+    if (!r && url && acAutomatic && !acIssue) change(true);
     else acPreload();
   });
   setInterval(()=>{
