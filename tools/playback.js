@@ -25,23 +25,22 @@ function acAudio(url) {
 }
 function acQueueItem() {
   const data=Spicetify.Player.data;
-  const listed=data?.nextItems?.[0];
+  const unwrap=x=>x?.contextTrack || x?.track || x;
+  const listed=acTrackInfo(unwrap(data?.nextItems?.[0]));
   let queue;
   try { queue=Spicetify.Queue; } catch { return listed; }
-  const unwrap=x=>x?.contextTrack || x?.track || x;
   const current=unwrap(queue?.track)?.uri;
-  const queued=unwrap(queue?.nextTracks?.[0]);
-  // Reject a stale queue from the previous context. Use the rich player
-  // object for an identical URI if available.
-  const next=unwrap(listed);
-  if (current && current!==data?.item?.uri) return next;
-  if (queued?.uri && (queued.uri!==next?.uri || !next.name)) return queued;
-  return next;
+  if (current && current!==data?.item?.uri) return listed;
+  const queued=acTrackInfo(unwrap(queue?.nextTracks?.[0]));
+  if (!queued?.uri) return listed;
+  if (listed?.uri===queued.uri) return acSupplement(listed,queued);
+  return queued;
 }
 function acPreload() {
-  const item=acQueueItem();
+  const item=acSupplement(acQueueItem(),acUpcoming);
+  acUpcoming=item;
   const id=item && f(item.uri || "");
-  const url=acAutomatic && id && !isNoSwap(id) && FN(item);
+  const url=acAutomatic && id && !isNoSwap(id) && LA(item,id);
   if (acSignal) {
     const before=acNextKey;
     acNextKey=acSource(url);
@@ -231,27 +230,45 @@ function x(url, useTimerOnce=false) {
 }
 function V() {
   let trackUid="", queueRevision, nextUri, refreshed=0;
+  let lastInfo="", lastMatch=null;
+  function recognize(id,initial=false) {
+    const info=acPlayerInfo(), signature=JSON.stringify(info);
+    if (!initial && signature===lastInfo) return;
+    lastInfo=signature;
+    acRemember(id,info);
+    const previous=lastMatch;
+    lastMatch=id && LA(info,id);
+    window.dispatchEvent(new Event("anticensor:recognition"));
+    if (!initial && previous===lastMatch) return;
+    // Late metadata can disambiguate a track. A manual stop must stay stopped.
+    const start=initial || !!r || (!previous && !acIssue && !acFinished);
+    if (r && acPlayingUrl!==lastMatch) release();
+    if (start && !r && lastMatch && acAutomatic && !isNoSwap(id)) x(lastMatch);
+  }
   function change(force=false) {
     const id=v(), uid=Spicetify.Player.data?.item?.uid || "";
     const repeated=acFinished && acFinished===id && Spicetify.Player.getProgress()<2000;
     if (force!==true && id && id===acTrackId && !repeated && !(trackUid && uid && uid!==trackUid)) {
       if (uid) trackUid=uid;
+      if (lastInfo) recognize(id);
       return;
     }
     release();
+    lastInfo="";
     acTrackId=id;
     trackUid=uid;
     acOffset=Math.max(-5000,Math.min(5000,Number(localStorage.getItem("ac_offset_"+acTrackId))||0));
     const gen=GEN;
     ST=setTimeout(()=>{
       if (gen!==GEN || id!==v()) return;
-      const url=acAutomatic && !isNoSwap(id) && swapUrl();
-      if (url) x(url);
+      recognize(id,true);
       acPreload();
     },acSignal?0:60);
   }
   window.addEventListener("anticensor:index-changed",()=>{
     const url=swapUrl();
+    lastMatch=url;
+    acRemember(v(),acPlayerInfo());
     if (r && acPlayingUrl!==url) release();
     if (!r && url && acAutomatic && !acIssue) change(true);
     else acPreload();
@@ -261,6 +278,7 @@ function V() {
     const uid=Spicetify.Player.data?.item?.uid;
     if (acTrackId!==v() || (uid && trackUid && uid!==trackUid) ||
         (acFinished && Spicetify.Player.getProgress()<2000)) return change();
+    if (lastInfo && acTrackId) recognize(acTrackId);
     let rev;
     try { rev=Spicetify.Queue?.queueRevision; } catch {}
     const uri=acQueueItem()?.uri;
@@ -435,8 +453,9 @@ function acOpenPlayer() {
     const cover=image?.replace(/^spotify:image:/,"https://i.scdn.co/image/");
     art.hidden=!cover;
     if (cover && art.getAttribute("src")!==cover) art.src=cover;
-    const name=item?.name || "Ничего не играет";
-    const artists=(item?.artists||[]).map(a=>a.name).join(", ");
+    const info=acPlayerInfo();
+    const name=info?.name || "Ничего не играет";
+    const artists=info?.artists.join(", ") || "";
     if (el("strong").textContent!==name) el("strong").textContent=name;
     if (el("small").textContent!==artists) el("small").textContent=artists;
     const state=excluded ? "В исключениях" : !available ? "Нет замены" : acState;

@@ -59,6 +59,8 @@
         return typeof artist === "string" && !!NR(artist);
       }) && validUrl(track.u) &&
       (track.durationMs == null || (Number.isFinite(track.durationMs) && track.durationMs >= 0 && track.durationMs < 86400000)) &&
+      (track.v == null || (Array.isArray(track.v) && track.v.length<=16 &&
+        track.v.every(tag=>typeof tag==="string" && tag.length<=64))) &&
       (track.fallback == null || typeof track.fallback === "boolean");
   }
 
@@ -191,10 +193,15 @@
     return rows;
   }
 
+  function copyTrack(track) {
+    const row={id:String(track.id),t:track.t,a:track.a,u:track.u || track.url,
+      durationMs:track.durationMs || 0,fallback:!!track.fallback};
+    if (track.v?.length) row.v=track.v.slice();
+    return row;
+  }
+
   function currentSnapshot() {
-    return MI.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url, durationMs: track.durationMs || 0, fallback: !!track.fallback };
-    }).filter(validTrack).sort(function (a, b) { return a.id.localeCompare(b.id); });
+    return MI.map(copyTrack).filter(validTrack).sort(function (a, b) { return a.id.localeCompare(b.id); });
   }
 
   function normalizeMatches(matches) {
@@ -246,9 +253,7 @@
   }
 
   function applySnapshot(rows, matches) {
-    MI = rows.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u, durationMs: track.durationMs || 0, fallback: !!track.fallback };
-    });
+    MI = rows.map(copyTrack);
     SPOTIFY_MATCHES = matches;
     indexTracks();
     window.__AC_INDEX = MI;
@@ -398,8 +403,6 @@
         if (typeof track.fallback==="boolean") return track;
         const known=tracksById.get(String(track.id));
         if (known && known.u===track.u) return {...known};
-        if (Array.isArray(track.v) && track.v.length)
-          return {...track,t:[track.t,...track.v].join(" "),fallback:false};
         return {...track,fallback:false};
       });
       const matches=normalizeMatches(snapshot.matches).map(row=>{

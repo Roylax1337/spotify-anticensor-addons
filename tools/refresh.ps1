@@ -200,10 +200,10 @@ function acSaveExclusions(tracks) {
   const id=v(), previouslyExcluded=isNoSwap(id);
   try { localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks])); }
   catch { Spicetify.showNotification("Не удалось сохранить исключения"); return false; }
-  const names=acExclusionNames(), item=Spicetify.Player.data?.item;
+  const names=acExclusionNames(), item=acPlayerInfo();
   for (const key of Object.keys(names)) if (!tracks.has(key)) delete names[key];
   if (id && tracks.has(id) && item?.name) {
-    names[id]=[item.name,(item.artists||[]).map(a=>a.name).join(", ")].filter(Boolean).join(" · ");
+    names[id]=[item.name,item.artists.join(", ")].filter(Boolean).join(" · ");
   }
   try { localStorage.setItem("ac_exclusion_names",JSON.stringify(names)); } catch {}
   if (id && previouslyExcluded!==tracks.has(id)) {
@@ -282,10 +282,10 @@ function acSettingsStatus(){
 }
 function acCollectDiagnosticReport(){
   var updater=window.__AC_INDEX_UPDATER,diagnostics=updater&&updater.diagnostics?updater.diagnostics():null;
-  var item=null;try{item=Spicetify.Player.data&&Spicetify.Player.data.item}catch(e){}
+  var item=null;try{item=acPlayerInfo()}catch(e){}
   var uri=item&&item.uri||"",id=uri.split(":").pop()||null;
   var noReplaceRule=(window.__AC_SPOTIFY_MATCHES||[]).find(function(rule){return rule.spotify_id===String(id||"")&&rule.status==="Не совпадает"})||null;
-  var artists=item&&Array.isArray(item.artists)?item.artists.map(function(a){return a&&a.name||""}).filter(Boolean):[];
+  var artists=item?.artists || [];
   var lookup=null;try{if(item&&window.__AC_LOOKUP_DIAG)lookup=window.__AC_LOOKUP_DIAG(id,item.name,artists,acDuration(item))}catch(e){lookup={error:String(e&&e.message||e)}}
   var legacyDb=window.__AC_DB||null,legacyOverrides={},legacyBlacklist=[],legacyUrl=null,overrideUrl=null,legacyTrackCount=null;
   try{legacyOverrides=typeof y==="function"?y():{}}catch(e){}
@@ -318,8 +318,8 @@ function acCollectDiagnosticReport(){
       rmsSettings:(function(){try{return JSON.parse(localStorage.getItem(RMS_KEY)||"{}")}catch(e){return{parseError:String(e)}}})()
     },
     currentTrack:item?{
-      id:id,title:item.name||"",artists:artists,album:item.album&&item.album.name||null,
-      durationMs:item.duration&&item.duration.milliseconds||null,
+      id:id,title:item.name||"",artists:artists,album:Spicetify.Player.data?.item?.album?.name||null,
+      durationMs:acDuration(item)||null,
       replacementLookup:lookup,
       replacementResolution:{
         selectedBy:selectedBy,selectedUrl:selectedUrl,coreDatabaseLookupUrl:coreLookupUrl,
@@ -383,9 +383,9 @@ function acShowManualReviewNotice(track){
 }
 function acMaybeQueueAmbiguousTrack(){
   try{
-    var id=v(),item=Spicetify.Player.data&&Spicetify.Player.data.item;
+    var id=v(),item=acPlayerInfo();
     if(!id||!item||!Spicetify.Player.isPlaying()||SES||isNoSwap(id)||isKnownNoReplace(id)||swapUrl()||AC_REVIEW_AUTO_SEEN[id])return;
-    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",Array.isArray(item.artists)?item.artists.map(function(artist){return artist&&artist.name||artist}):[],acDuration(item));
+    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",item.artists,acDuration(item));
     if(!lookup||lookup.reason!=="ambiguous-multiple-replacements"||!(lookup.titleAndArtistCandidates>0)||!(lookup.uniqueReplacementUrls>1))return;
     AC_REVIEW_AUTO_SEEN[id]=true;
     acAddCurrentTrackToReviewQueue();
@@ -780,7 +780,7 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="2.2.0";' + "`n" + $js
+$js = 'window.__AC_VERSION="2.2.1";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))

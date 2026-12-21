@@ -125,7 +125,8 @@
     if (!artists.length && sub) {
       const copy=sub.cloneNode(true);
       for (const n of copy.querySelectorAll(ICON+","+FAKE)) if (n.matches(FAKE) || explicit(n)) n.remove();
-      artists.push(...copy.textContent.split("•").pop().split(",").map(a=>a.trim()).filter(Boolean));
+      const credit=copy.textContent.split(/[•·‧∙⋅]/).pop().trim().replace(/^(?:Explicit|Song|Трек),\s*/i,"");
+      if (credit) artists.push(credit);
     }
     const duration=scope.querySelector('[data-testid="duration"],.main-trackList-rowDuration')?.textContent.trim().match(/^(\d+):(\d\d)$/);
     const ms=duration && (Number(duration[1])*60+Number(duration[2]))*1000;
@@ -195,6 +196,7 @@
     }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,
       attributeFilter:["data-uri","href","aria-label","data-testid","data-encore-id"]});
     window.addEventListener("anticensor:index-changed",refresh);
+    window.addEventListener("anticensor:recognition",refresh);
     window.addEventListener("anticensor:playback",markPlayer);
     refresh();
     let db=window.__AC_DB;
