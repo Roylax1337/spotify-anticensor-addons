@@ -230,7 +230,13 @@ function LA(item, spotifyId) {
   return acLookup(item,String(spotifyId||""));
 }
 function FI(){return LA(Spicetify.Player.data?.item,v())}
-function FN(item){return LA(item,item?.uri?.split(":").pop())}
+function FN(item) {
+  const id=item?.uri?.split(":").pop(), meta=item?.metadata;
+  if (!meta || (item.name && item.artists?.length)) return LA(item,id);
+  const artists=Object.keys(meta).filter(k=>/^artist_name(:[0-9]+)?$/.test(k)).map(k=>meta[k]);
+  return LA({name:item.name || meta.title,artists:item.artists?.length?item.artists:artists,
+    durationMs:acDuration(item) || Number(meta.duration)},id);
+}
 window.__AC_LOOKUP=(id,name,artists,durationMs)=>LA({name,artists,durationMs},id);
 window.__AC_LOOKUP_DIAG=(id,name,artists,durationMs)=>{
   const diag={};

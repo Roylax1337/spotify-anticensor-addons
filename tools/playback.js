@@ -1,7 +1,7 @@
 // Spotify owns the timeline. Keep its stream audible until the second source
 // is playing at the right position and Spotify confirms the mute.
 var acAutomatic = localStorage.getItem("ac_mode") !== "spotify";
-var acPlayingUrl = null, acState = "Spotify", acIssue = "", acOffset = 0, acTrackId = null;
+var acFinished = null, acPlayingUrl = null, acState = "Spotify", acIssue = "", acOffset = 0, acTrackId = null;
 function acPosition() {
   return Spicetify.Player.getProgress()/1000 + acOffset/1000;
 }
@@ -23,13 +23,31 @@ function acAudio(url) {
   document.body.appendChild(audio);
   return audio;
 }
+function acQueueItem() {
+  const data=Spicetify.Player.data;
+  const listed=data?.nextItems?.[0];
+  const queue=Spicetify.Queue;
+  const unwrap=x=>x?.contextTrack || x?.track || x;
+  const current=unwrap(queue?.track)?.uri;
+  const queued=unwrap(queue?.nextTracks?.[0]);
+  // Reject a stale queue from the previous context. Use the rich player
+  // object for an identical URI if available.
+  const next=unwrap(listed);
+  if (current && current!==data?.item?.uri) return next;
+  if (queued?.uri && (queued.uri!==next?.uri || !next.name)) return queued;
+  return next;
+}
 function acPreload() {
-  const item = Spicetify.Player.data?.nextItems?.[0];
-  const id = item && f(item.uri || "");
-  const url = acAutomatic && id && !isNoSwap(id) && FN(item);
+  const item=acQueueItem();
+  const id=item && f(item.uri || "");
+  const url=acAutomatic && id && !isNoSwap(id) && FN(item);
   if (acSignal) {
+    const before=acNextKey;
     acNextKey=acSource(url);
-    if (!r && acNextKey!=="-") acStopSignal(acNextKey);
+    // Standby commands do not open the audio device. A paused track keeps
+    // its decoded buffer, including across long pauses, until explicit release.
+    if (r?.native && r.suspended) acStopSignal(r.source);
+    else if (!r && (acNextKey!=="-" || before!==acNextKey)) acStopSignal(acNextKey);
     return;
   }
   if (s && m===url) return;
@@ -66,6 +84,7 @@ function release() {
   acDispose(r);
   r = null;
   acPlayingUrl = null;
+  acFinished = null;
   acState = "Spotify";
   acIssue = "";
   paintSwap();
@@ -197,7 +216,7 @@ function x(url, useTimerOnce=false) {
   function resumed() {
     if (live() && !playing && !audio.paused && !audio.seeking && audio.readyState>=3) started();
   }
-  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:()=>{if (live()) release()},error};
+  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:()=>{if (live()) {release();acFinished=id}},error};
   for (const [name,fn] of Object.entries(events)) audio.addEventListener(name,fn);
   player.addEventListener("onplaypause",tick);
   const timer=setInterval(tick,120);
@@ -210,18 +229,25 @@ function x(url, useTimerOnce=false) {
   tick();
 }
 function V() {
+  let trackUid="", queueRevision, nextUri, refreshed=0;
   function change(force=false) {
-    if (force!==true && acTrackId && acTrackId===v()) return;
+    const id=v(), uid=Spicetify.Player.data?.item?.uid || "";
+    const repeated=acFinished && acFinished===id && Spicetify.Player.getProgress()<2000;
+    if (force!==true && id && id===acTrackId && !repeated && !(trackUid && uid && uid!==trackUid)) {
+      if (uid) trackUid=uid;
+      return;
+    }
     release();
-    acTrackId=v();
+    acTrackId=id;
+    trackUid=uid;
     acOffset=Math.max(-5000,Math.min(5000,Number(localStorage.getItem("ac_offset_"+acTrackId))||0));
     const gen=GEN;
     ST=setTimeout(()=>{
-      if (gen!==GEN) return;
-      const url=acAutomatic && !isNoSwap(v()) && swapUrl();
+      if (gen!==GEN || id!==v()) return;
+      const url=acAutomatic && !isNoSwap(id) && swapUrl();
       if (url) x(url);
       acPreload();
-    },60);
+    },acSignal?0:60);
   }
   window.addEventListener("anticensor:index-changed",()=>{
     const url=swapUrl();
@@ -229,10 +255,19 @@ function V() {
     if (!r && url && acAutomatic && !acIssue) change(true);
     else acPreload();
   });
+  window.addEventListener("anticensor:preference-changed",acPreload);
   setInterval(()=>{
-    if (acTrackId!==v()) change();
-    else acPreload();
-  },3000);
+    const uid=Spicetify.Player.data?.item?.uid;
+    if (acTrackId!==v() || (uid && trackUid && uid!==trackUid) ||
+        (acFinished && Spicetify.Player.getProgress()<2000)) return change();
+    const rev=Spicetify.Queue?.queueRevision, uri=acQueueItem()?.uri;
+    if (rev!==queueRevision || uri!==nextUri || performance.now()-refreshed>=3000) {
+      queueRevision=rev;
+      nextUri=uri;
+      refreshed=performance.now();
+      acPreload();
+    }
+  },400);
   window.addEventListener("pagehide",()=>{release();acDispose(s);s=m=null;});
   try { if (Spicetify.Menu?.Item) new Spicetify.Menu.Item("AntiCensor",false,acOpenPlayer).register(); }
   catch (e) { console.warn("[AntiCensor] Menu unavailable",e); }
