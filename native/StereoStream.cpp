@@ -1,6 +1,8 @@
 #include "StereoStream.h"
 #include <stdexcept>
 #include <utility>
+#include <algorithm>
+#include <cmath>
 
 StereoStream::StereoStream(std::vector<int16_t> stereo, unsigned rate)
     : pcm(std::move(stereo)) {
@@ -10,12 +12,20 @@ StereoStream::StereoStream(std::vector<int16_t> stereo, unsigned rate)
     sync.length = static_cast<int64_t>(pcm.size() / 2);
     marks.resize(sync.length / EACStride);
     EACIndex(pcm.data(), sync.length, marks.data());
+    history.resize(window*2);
+    envelope.resize(sync.length/stride);
+    for (size_t j=0; j<envelope.size(); ++j) {
+        float sum=0;
+        for (int i=0; i<stride*2; ++i) sum+=pcm[j*stride*2+i];
+        envelope[j]=sum/32768.f;
+    }
     reset(0);
 }
 
 void StereoStream::reset(int64_t frame) noexcept {
     const auto rate = sync.rate;
     sync = {};
+    filled = 0;
     sync.rate = rate;
     sync.length = static_cast<int64_t>(pcm.size() / 2);
     sync.pcm = pcm.data();
@@ -44,4 +54,83 @@ bool StereoStream::advanceLocked(int64_t frames) noexcept {
     if (sync.hits!=4 || frames<0 || frames>=sync.length-sync.cursor) return false;
     sync.cursor+=frames;
     return true;
+}
+
+// Search a coarse mono projection for a unique peak, then verify both channels
+// at sample resolution. The clock proposes a region, never a match.
+bool StereoStream::matchWindow() noexcept {
+    if (sync.cursor<0 || envelope.size()<blocks) return false;
+    float input[blocks], energy=0;
+    for (int b=0;b<blocks;++b) {
+        float sum=0;
+        for (int i=0;i<2*stride;++i) sum+=history[b*2*stride+i];
+        input[b]=sum;
+        energy+=sum*sum;
+    }
+    if (!(energy>1e-6f)) return false;
+    const auto center=(sync.cursor-window)/stride;
+    const auto radius=4*sync.rate/stride;
+    const auto lo=std::max<int64_t>(0,center-radius);
+    const auto hi=std::min<int64_t>(envelope.size()-blocks,center+radius);
+    float best=0, runner=0;
+    int64_t peak=-1;
+    for (auto k=lo;k<=hi;++k) {
+        float yy=0,xy=0;
+        for (int b=0;b<blocks;++b) {
+            const float y=envelope[k+b];
+            yy+=y*y;
+            xy+=input[b]*y;
+        }
+        if (yy<1e-5f || xy<=0) continue;
+        const float score=xy/std::sqrt(energy*yy);
+        if (score>best) {
+            if (k-peak>2) runner=best;
+            peak=k;
+            best=score;
+        } else if (k-peak>2) runner=std::max(score,runner);
+    }
+    if (best<.66f || best-runner<.035f) return false;
+
+    const auto begin=std::max<int64_t>(0,peak*stride-stride);
+    const auto end=std::min<int64_t>(sync.length-window,peak*stride+stride);
+    float confidence=0, gain=0;
+    int64_t offset=-1;
+    for (auto k=begin;k<=end;++k) {
+        float xx=0,yy=0,xy=0;
+        int verified=0;
+        for (int part=0;part<6;++part) {
+            float a=0,b=0,c=0;
+            for (int i=part*window/3;i<(part+1)*window/3;i+=8) {
+                for (int channel=0;channel<2;++channel) {
+                    const float x=history[i+channel], y=pcm[2*k+i+channel]/32768.f;
+                    a+=x*x; b+=y*y; c+=x*y;
+                }
+            }
+            if (a>1e-8f && b>1e-5f && c>.73f*std::sqrt(a*b)) ++verified;
+            xx+=a; yy+=b; xy+=c;
+        }
+        if (verified<5) continue;
+        const float score=xy/std::sqrt(xx*yy);
+        if (score>confidence) { confidence=score; offset=k; gain=xy/yy; }
+    }
+    if (confidence<.84f || !(gain>.0005f && gain<4.f)) return false;
+    sync.cursor=offset+window;
+    sync.gain=std::min(1.f,gain);
+    sync.hits=4;
+    return true;
+}
+
+bool StereoStream::matchCapture(float* audio, unsigned frames) noexcept {
+    if (!audio || frames<64 || frames>maxFrames || sync.cursor<0) return false;
+    if (process(audio,frames)) return true;
+    if (filled+frames>window) {
+        const auto keep=window-frames;
+        std::move(history.begin()+2*(filled-keep),history.begin()+2*filled,history.begin());
+        filled=keep;
+    }
+    std::copy_n(audio,2*frames,history.begin()+2*filled);
+    filled+=frames;
+    if (filled<window) return false;
+    filled=0;
+    return matchWindow();
 }

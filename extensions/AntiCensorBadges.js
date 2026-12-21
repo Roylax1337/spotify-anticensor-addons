@@ -1,28 +1,21 @@
-// AntiCensor Badges — красная метка у треков, для которых есть замена.
-// Работает отдельно от AntiCensor: берёт индекс из window.__AC_INDEX, базу — из кэша AntiCensor.
-// Если у трека есть замена: штатная иконка Explicit обводится красным,
-// а если её нет — в начало подзаголовка ставится маленькая прозрачная «E» с красной рамкой.
+// Reuse Spotify's own Explicit tag wherever it is present.
 (function () {
   "use strict";
-
-  // один экземпляр: Marketplace и ручная установка могут загрузить файл дважды
   if (window.__AC_BADGES) return;
   window.__AC_BADGES = 1;
 
-  const BADGE = "ac-cens-badge";
-  const FAKE = "ac-cens-fake";
-  const TITLE = ".main-trackList-rowMainContentTitle, [class*=\"legacy-list-row-title\"]";
-  const SUB = ".main-trackList-rowMainContentSubTitle, [class*=\"legacy-list-row-details\"]";
-  const ARTIST = ".main-trackList-rowMainContentSubTitle a[href*=\"/artist/\"], [class*=\"legacy-list-row-details\"] a[href*=\"/artist/\"]";
-  const ROW = ".main-trackList-trackListRow, [role=\"row\"]";
-  const ICON = "span[data-encore-id=\"tagIcon\"]";
+  const TITLE = '.main-trackList-rowMainContentTitle,[class*="legacy-list-row-title"],[data-testid="tracklist-row-title"]';
+  const SUB = '.main-trackList-rowMainContentSubTitle,[class*="legacy-list-row-details"],[data-testid="tracklist-row-subtitle"]';
+  const ROW = '.main-trackList-trackListRow,[role="row"],[data-encore-id="listRow"],[data-testid="tracklist-row"],li[data-uri^="spotify:track:"]';
+  const PLAYER = '[data-testid="now-playing-widget-v2"],[data-testid="now-playing-widget"],.main-nowPlayingWidget-container,.main-nowPlayingView-container,.main-nowPlayingView';
+  const ICON = '[data-encore-id="tagIcon"],[data-encore-id="tag"],[data-testid*="explicit" i],[class*="explicit" i],[aria-label*="explicit" i],[aria-label*="ненорматив" i],[aria-label*="нецензур" i],[title="Explicit" i]';
+  const OWN = "[data-ac-explicit]", FAKE = "[data-ac-added-e]";
+  const LINK = 'a[href*="/track/"]';
 
   let byName = null;
   let indexedList = null;
   let dbIds = null;
   let dbTs = 0;
-  const idCache = new WeakMap();
-  let timer = null;
 
   function norm(s) {
     return (s || "").toLowerCase().normalize("NFD")
@@ -61,258 +54,156 @@
     return dbIds;
   }
 
-  // id трека из React-пропсов или data-uri: на элементе, его предках или в строке
-  function dig(o, depth) {
-    if (!o || depth > 5 || typeof o !== "object") return null;
-    for (const k of Object.keys(o)) {
-      const v = o[k];
-      if (typeof v === "string" && v.startsWith("spotify:track:")) return v.split(":")[2];
-      if (v && typeof v === "object") {
-        const r = dig(v, depth + 1);
-        if (r) return r;
-      }
-    }
-    return null;
-  }
-
-  // key защищает кэш от переиспользования одного и того же элемента строки React-ом
-  function trackId(el, key) {
-    const cached = idCache.get(el);
-    if (cached && cached.k === key) return cached.id;
-    let id = null;
-    for (let e = el, d = 0; e && d < 6; e = e.parentElement, d++) {
-      if (e.dataset && e.dataset.uri) {
-        const m = /spotify:track:([A-Za-z0-9]{22})/.exec(e.dataset.uri);
-        if (m) { id = m[1]; break; }
-      }
-      const rk = Object.keys(e).find((k) => k.startsWith("__reactProps"));
-      if (rk) {
-        const r = dig(e[rk], 0);
-        if (r) { id = r; break; }
-      }
-    }
-    idCache.set(el, { k: key, id });
-    return id;
-  }
-
-  function hasReplacement(id, title, artists) {
-    const manualRow = id && Array.isArray(window.__AC_SPOTIFY_MATCHES)
-      ? window.__AC_SPOTIFY_MATCHES.find((match) => match.spotify_id === String(id)) : null;
-    if (manualRow && manualRow.status === "Не совпадает") return false;
+  function hasReplacement(id, title, artists, durationMs) {
+    if (window.__AC_LOOKUP) return !!window.__AC_LOOKUP(id,title,artists,durationMs);
     if (id && dbReady().has(id)) return true;
-    if (typeof window.__AC_LOOKUP === "function") return !!window.__AC_LOOKUP(id, title, artists);
-    if (!indexReady()) return false;
-    const t = norm(title);
-    if (!t) return false;
-    const hits = byName.get(t);
-    if (!hits) return false;
-    if (!artists.length) return true;
-    return hits.some((r) => r.a.some((a) => artists.some((x) => x === norm(a))));
+    const hits = indexReady() && byName.get(norm(title));
+    return !!hits && hits.some(r=>r.a.some(a=>artists.some(x=>norm(x)===norm(a))));
   }
 
-  function style() {
-    if (document.getElementById("ac-badge-style")) return;
-    const s = document.createElement("style");
-    s.id = "ac-badge-style";
-    s.textContent = `
- body[data-ac-show-badge-outline="1"] ${ICON}.${BADGE}{outline:2px solid var(--ac-badge-outline-color,var(--ac-replacement-color,#e91429)) !important;outline-offset:1px;border-radius:2px}
- body[data-ac-show-fake-e="1"] .${FAKE}{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:14px;height:14px;padding:0 2px;border:1.5px solid var(--ac-fake-e-color,var(--ac-replacement-color,#e91429));border-radius:2px;background:transparent !important;color:var(--ac-fake-e-color,var(--ac-replacement-color,#e91429)) !important;box-shadow:none !important;font-size:9px;font-weight:700;line-height:1;margin-inline-start:0;margin-inline-end:4px;vertical-align:middle;flex:none;cursor:default;user-select:none}
- .ac-cens-np{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:14px;padding:0 3px;border:1.5px solid var(--ac-fake-e-color,var(--ac-replacement-color,#e91429));border-radius:2px;background:transparent !important;color:var(--ac-fake-e-color,var(--ac-replacement-color,#e91429)) !important;box-shadow:none !important;font-size:8px;font-weight:700;line-height:1;margin-inline-start:6px;vertical-align:middle;flex:none;cursor:default;user-select:none}
-`;
-    document.head.appendChild(s);
+  function trackId(value) {
+    return /(?:spotify:track:|\/track\/)([A-Za-z0-9]{22})(?![A-Za-z0-9])/.exec(value)?.[1];
   }
-
-  // штатные иконки Explicit в контейнере
-  function explicitIcons(scope) {
-    return [...scope.querySelectorAll(ICON)].filter((el) => {
-      const label = (el.getAttribute("aria-label") || "").toLowerCase();
-      if (label.includes("explicit")) return true;
-      if (label) return false;
-      return (el.textContent || "").trim().toUpperCase() === "E";
-    });
-  }
-
-  function makeFake(id) {
-    const badge = document.createElement("span");
-    badge.className = BADGE + " " + FAKE;
-    badge.textContent = "E";
-    badge.title = "\u0415\u0441\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044f \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
-    if (id) badge.dataset.acBid = id;
-    return badge;
-  }
-
-  function mark(el) {
-    if (!el || !el.isConnected) return;
-    const row = el.closest(ROW) || el.closest("[role=\"row\"]");
-    let titleEl = row ? row.querySelector(TITLE) : null;
-    if (!titleEl) {
-      titleEl = el.closest(TITLE) || (el.matches && el.matches(TITLE) ? el : null);
-    }
-    if (!titleEl) return;
-
-    const scope = row || titleEl.closest(SUB) || titleEl.parentElement;
-    if (!scope) return;
-
-    const title = (titleEl.textContent || "").trim();
-    const artists = [...scope.querySelectorAll(ARTIST)].map((a) => norm(a.textContent)).filter(Boolean);
-    // Encore-строки (очередь, недавно прослушано): исполнитель часто текстом в details
-    if (!artists.length) {
-      const subEl = scope.querySelector(SUB);
-      const clean = subEl && subEl.cloneNode(true);
-      if (clean) clean.querySelectorAll("." + FAKE).forEach((badge) => badge.remove());
-      const subText = ((clean && clean.textContent) || "").trim();
-      const tail = subText.includes("\u2022") ? subText.split("\u2022").pop() : subText;
-      for (const part of tail.split(",")) {
-        const v = norm(part);
-        if (v) artists.push(v);
+  function rowId(scope, title) {
+    const direct = trackId(scope.dataset.uri) || trackId(scope.querySelector(LINK)?.href) ||
+      trackId(scope.querySelector('[data-uri^="spotify:track:"]')?.dataset.uri);
+    if (direct) return direct;
+    // Do not walk the React owner tree. Virtual rows can be reused for a different song.
+    function fromProps(obj, depth) {
+      if (!obj || depth>5 || typeof obj!=="object") return;
+      const id = trackId(obj.uri) || trackId(obj["data-uri"]) || trackId(obj.href);
+      if (id) return id;
+      for (const key of Array.isArray(obj) ? [0,1,2] : ["track","item","props","children"]) {
+        const found = fromProps(obj[key],depth+1);
+        if (found) return found;
       }
     }
-    const link = row && row.querySelector("a[href*=\"/track/\"]");
-    const key = (row && row.dataset.uri) || (link && link.getAttribute("href")) || title;
-    const id = trackId(titleEl, key);
-    const icons = [...scope.querySelectorAll(ICON)];
-    const explicit = icons.filter((icon) => {
-      const label = (icon.getAttribute("aria-label") || "").toLowerCase();
-      if (label.includes("explicit")) return true;
-      if (label) return false;
-      return (icon.textContent || "").trim().toUpperCase() === "E";
-    });
-    const fake = scope.querySelector("." + FAKE);
-
-    if (!hasReplacement(id, title, artists)) {
-      for (const icon of icons) icon.classList.remove(BADGE);
-      if (fake) fake.remove();
-      return;
-    }
-
-    if (explicit.length) {
-      for (const icon of explicit) icon.classList.add(BADGE);
-      for (const icon of icons) if (!explicit.includes(icon)) icon.classList.remove(BADGE);
-      if (fake) fake.remove();
-      return;
-    }
-
-    for (const icon of icons) icon.classList.remove(BADGE);
-    // «E» — в строке исполнителя, в тот же слот, где штатная Explicit
-    const sub = scope.querySelector(SUB) || titleEl.closest(SUB);
-    if (!sub) return;
-    const al = sub.querySelector("a[href*=\"/artist/\"]");
-    const host = al ? al.parentElement : sub;
-    if (!host) return;
-    const placed = fake && fake.parentElement === host && host.firstElementChild === fake;
-    if (!placed) {
-      if (fake) fake.remove();
-      host.insertBefore(makeFake(id), host.firstChild);
+    for (let node=title;node;node=node.parentElement) {
+      const key = Object.keys(node).find(k=>k.startsWith("__reactProps"));
+      const id = key && fromProps(node[key],0);
+      if (id || node===scope) return id;
     }
   }
 
-  // «EXPLT» на странице играющего трека — только пока звучит замена
-  function markNowPlaying() {
-    const old = document.getElementById("ac-np-badge");
-    const active = window.__AC_M && window.__AC_M().ses;
-    const item = window.Spicetify && Spicetify.Player && Spicetify.Player.data && Spicetify.Player.data.item;
-    const root = document.querySelector(".main-nowPlayingView-container") || document.querySelector(".main-nowPlayingView");
-    const scope = root && root.querySelector(".main-trackInfo-name");
-    if (!active || !item || !scope) { if (old) old.remove(); return; }
-    const title = (item.name || "").trim();
-    if (!title) { if (old) old.remove(); return; }
-    const id = (item.uri || "").split(":")[2] || null;
-    const artists = (item.artists || []).map((a) => norm(a && a.name)).filter(Boolean);
-    if (!hasReplacement(id, title, artists)) { if (old) old.remove(); return; }
-
-    let titleEl = null;
-    for (const e of scope.querySelectorAll("span, h1, a, p, div[data-encore-id=\"text\"]")) {
-      if (e.children.length === 0 && (e.textContent || "").trim() === title) { titleEl = e; break; }
-    }
-    if (!titleEl) { if (old) old.remove(); return; }
-    if (old && old.parentElement === titleEl.parentElement && old.previousElementSibling === titleEl) return;
-    if (old) old.remove();
-    const badge = document.createElement("span");
-    badge.id = "ac-np-badge";
-    badge.className = "ac-cens-np";
-    badge.textContent = "EXPLT";
-    badge.title = "\u0415\u0441\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044f \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
-    titleEl.insertAdjacentElement("afterend", badge);
+  function explicit(node) {
+    const text = node.textContent.trim();
+    if (/^[EЕ]$/i.test(text)) return true;
+    const labels = [node.dataset.testid,node.getAttribute("class"),node.getAttribute("aria-label"),node.title].join(" ");
+    return /explicit|нецензур|ненорматив/i.test(labels) &&
+      (!text || /^explicit$/i.test(text) || !!node.querySelector("svg"));
   }
-
-  function scan(root) {
-    style();
-    const scope = root && root.querySelectorAll ? root : document;
-    if (root && root.matches && root.matches(TITLE)) mark(root);
-    for (const t of scope.querySelectorAll(TITLE)) mark(t);
-    for (const a of scope.querySelectorAll("a[href*=\"/track/\"]")) {
-      const box = a.closest(ROW) || a.closest("[role=\"row\"]");
-      if (!box || !box.querySelector(TITLE)) mark(a);
-    }
-    markNowPlaying();
-  }
-
-  function schedule(nodes) {
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (!nodes.length) return scan(document);
-      const list = nodes.splice(0, nodes.length);
-      for (const n of list) {
-        if (!n.isConnected) continue;
-        if (n.nodeType !== 1) continue;
-        if (n.matches && n.matches(TITLE)) mark(n);
-        else if (n.closest && n.closest(ROW)) mark(n);
-        scan(n);
+  function paint(scope, host, state) {
+    const icons = state ? [...scope.querySelectorAll(ICON)].filter(explicit) : [];
+    // Some releases nest an aria-labelled span and an SVG inside a tag.
+    const native = icons.filter(node=>!icons.some(parent=>parent!==node && parent.contains(node)));
+    for (const old of scope.querySelectorAll(OWN)) {
+      if (!native.includes(old)) {
+        old.removeAttribute("data-ac-explicit");
+        old.removeAttribute("data-ac-svg");
       }
-    }, 200);
+    }
+    for (const node of native) {
+      node.dataset.acExplicit=state;
+      node.toggleAttribute("data-ac-svg",node.matches("svg") || !!node.querySelector("svg"));
+    }
+    let added=scope.querySelector(FAKE);
+    if (!state || native.length || !host) { added?.remove(); return; }
+    if (!added) {
+      added=document.createElement("span");
+      added.textContent="E";
+      added.title="Есть версия без цензуры";
+    }
+    added.dataset.acAddedE=state;
+    if (added.parentElement!==host || added!==host.firstChild) host.prepend(added);
+  }
+
+  function mark(scope) {
+    if (!scope?.isConnected || scope.closest(PLAYER)) return;
+    const title = scope.querySelector(TITLE) || scope.querySelector(LINK);
+    if (!title) return paint(scope,null,null);
+    const sub = scope.querySelector(SUB);
+    const artists = [...(sub||scope).querySelectorAll('a[href*="/artist/"]')].map(a=>a.textContent.trim()).filter(Boolean);
+    if (!artists.length && sub) {
+      const copy=sub.cloneNode(true);
+      for (const n of copy.querySelectorAll(ICON+","+FAKE)) if (n.matches(FAKE) || explicit(n)) n.remove();
+      artists.push(...copy.textContent.split("•").pop().split(",").map(a=>a.trim()).filter(Boolean));
+    }
+    const duration=scope.querySelector('[data-testid="duration"],.main-trackList-rowDuration')?.textContent.trim().match(/^(\d+):(\d\d)$/);
+    const ms=duration && (Number(duration[1])*60+Number(duration[2]))*1000;
+    const available=hasReplacement(rowId(scope,title),title.textContent.trim(),artists,ms);
+    paint(scope,sub,available?"available":null);
+  }
+
+  function markPlayer() {
+    const item=window.Spicetify?.Player?.data?.item;
+    const id=trackId(item?.uri);
+    const available=id && hasReplacement(id,item.name,(item.artists||[]).map(a=>a.name),item.duration?.milliseconds||item.durationMs);
+    const state=available ? (window.__AC_M?.().ses?"live":"available") : null;
+    for (const root of document.querySelectorAll(PLAYER)) {
+      if (root.querySelector(PLAYER)) continue;
+      const title=root.querySelector('.main-trackInfo-name,[data-testid="context-item-info-title"]');
+      const sub=root.querySelector('.main-trackInfo-artists,[data-testid="context-item-info-artist"]');
+      const host=sub?.matches("a") ? sub.parentElement : sub || title?.parentElement;
+      const box=title?.closest('.main-trackInfo-container,[data-testid="context-item-info"]') || root;
+      paint(box,host && box.contains(host) ? host : null,state);
+    }
   }
 
   function start() {
-    style();
-    scan(document);
-    window.addEventListener("anticensor:index-changed", () => scan(document));
-      const queue = new Set();
-    new MutationObserver((records) => {
-      for (const r of records) {
-        if (r.type === "characterData") {
-          const p = r.target.parentElement;
-          if (p && p.closest && p.closest(TITLE)) queue.add(p);
-          continue;
+    const style=document.createElement("style");
+    style.id="ac-badge-style";
+    style.textContent=`
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit]{--ac-e:var(--ac-native-e,#ff6175);opacity:1!important}
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit="live"]{--ac-e:var(--ac-native-live,#1ed760)}
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit]:not([data-ac-svg]){background:var(--ac-e)!important;color:#000!important;border:0!important;box-shadow:none!important}
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit]:not([data-ac-svg]) *{background:transparent!important;color:#000!important}
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit][data-ac-svg],
+      body:not([data-ac-show-badge-outline="0"]) [data-ac-explicit][data-ac-svg] :is(svg,path,use){color:var(--ac-e)!important;fill:var(--ac-e)!important;background:transparent!important}
+      [data-ac-added-e]{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:14px;height:14px;border-radius:2px;background:var(--ac-added-e,#ff6175);color:#000!important;font:700 10px/1 Arial,sans-serif;vertical-align:middle;margin-inline-end:4px;flex:none;user-select:none}
+      [data-ac-added-e="live"]{background:var(--ac-added-live,#1ed760)}
+      body[data-ac-show-fake-e="0"] [data-ac-added-e]{display:none}
+    `;
+    document.head.appendChild(style);
+    const queue=new Set();
+    function collect(node) {
+      const scope=node.closest(ROW) || node.closest(TITLE)?.parentElement;
+      if (scope) queue.add(scope);
+    }
+    function scan(root) {
+      for (const title of root.querySelectorAll(TITLE+","+LINK)) collect(title);
+    }
+    let timer;
+    function flush() {
+      timer=0;
+      const batch=[...queue];
+      queue.clear();
+      for (const scope of batch) mark(scope);
+      markPlayer();
+    }
+    function refresh() { scan(document); flush(); }
+    new MutationObserver(records=>{
+      for (const record of records) {
+        const el=record.target.nodeType===1 ? record.target : record.target.parentElement;
+        if (!el) continue;
+        collect(el);
+        for (const node of record.addedNodes) {
+          if (node.nodeType!==1 || node.matches(FAKE)) continue;
+          if (node.matches(TITLE+","+LINK)) collect(node);
+          if (node.childElementCount) scan(node);
         }
-        if (r.type === "attributes") {
-          if (r.target && r.target.nodeType === 1) queue.add(r.target);
-          continue;
-        }
-        for (const n of r.addedNodes) if (n.nodeType === 1) queue.add(n);
-        // React мог убрать наш значок при перерисовке — возвращаем его сразу, без мигания
-        let lostFake = false;
-        for (const n of r.removedNodes) {
-          if (n.nodeType !== 1) continue;
-          if ((n.classList && n.classList.contains(FAKE)) || (n.querySelector && n.querySelector("." + FAKE))) {
-            lostFake = true;
-            break;
-          }
-        }
-        if (lostFake && r.target && r.target.nodeType === 1) mark(r.target);
-        // React мог убрать/пересоздать иконку — перепроверяем строку
-        else if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.add(r.target);
       }
-      if (queue.size) schedule([...queue]);
-    }).observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["class", "aria-label"]
-    });
-
-    setTimeout(() => scan(document), 1000);
-    setTimeout(() => scan(document), 4000);
-    setInterval(markNowPlaying, 1500);
-    // индекс и база подгружаются позже — пересканируем, когда появятся
-    let tries = 0;
-    const poll = setInterval(() => {
-      tries++;
-      if (indexReady() || tries > 100) { clearInterval(poll); scan(document); }
-    }, 200);
+      if (queue.size && !timer) timer=setTimeout(flush,90);
+    }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,
+      attributeFilter:["data-uri","href","aria-label","data-testid","data-encore-id"]});
+    window.addEventListener("anticensor:index-changed",refresh);
+    window.addEventListener("anticensor:playback",markPlayer);
+    refresh();
+    let db=window.__AC_DB;
+    setInterval(()=>{
+      if (db!==window.__AC_DB) { db=window.__AC_DB; refresh(); }
+      else markPlayer();
+    },1000);
   }
-
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  if (document.readyState==="loading") document.addEventListener("DOMContentLoaded",start,{once:true});
   else start();
 })();

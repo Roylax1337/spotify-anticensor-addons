@@ -98,7 +98,7 @@ $life = @'
 
 var GEN=0,SES=null,ST=0,LMUT=0,USER_MUTED=false,OBS=false;
 try{USER_MUTED=OBS=!!Spicetify.Player.getMute()}catch(e){}
-function isMuted(){try{return !!Spicetify.Player.getMute()}catch(e){return false}}
+function isMuted(){try{var player=Spicetify.Player;return player.getVolume()===0||!!player.getMute?.()}catch(e){return false}}
 var REP_TITLE="\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430";
 var ICON_ON='<svg data-ac-rep="1" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8.2 2.2 4.7 5H2.5v6h2.2l3.5 2.8V2.2z"/><path d="M10.4 5.1a4.1 4.1 0 0 1 0 5.8l-.9-.9a2.9 2.9 0 0 0 0-4l.9-.9z"/><path d="M12.1 3.4a6.6 6.6 0 0 1 0 9.2l-.9-.9a5.4 5.4 0 0 0 0-7.4l.9-.9z"/></svg>';
 var ICON_OFF='<svg data-ac-rep="1" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8.2 2.2 4.7 5H2.5v6h2.2l3.5 2.8V2.2z"/><path d="M10.1 5.9 11 5l4 4-.9.9-4-4z"/><path d="M15 5.9 14.1 5l-4 4 .9.9 4-4z"/></svg>';
@@ -213,7 +213,12 @@ function acAccent(){var p=acPrefs();return p.colorEnabled?p.color:"#b3b3b3"}
 function acColorFor(key){var p=acPrefs();return p.colorEnabled&&p[key]===true?p.color:"#b3b3b3"}
 function acTint(key,alpha){if(!acPrefs().buttonBackground)return "transparent";var color=acColorFor(key),m=/^#([0-9a-f]{6})$/i.exec(color);if(!m)return color;var value=parseInt(m[1],16);return "rgba("+((value>>16)&255)+","+((value>>8)&255)+","+(value&255)+","+alpha+")"}
 function acEqualiserFilter(){var p=acPrefs();if(!p.colorEnabled||!p.highlightTrackRows)return "grayscale(1) opacity(.75)";var m=/^#([0-9a-f]{6})$/i.exec(p.color);if(!m)return "grayscale(1) opacity(.75)";var n=parseInt(m[1],16),r=((n>>16)&255)/255,g=((n>>8)&255)/255,b=(n&255)/255,max=Math.max(r,g,b),min=Math.min(r,g,b),h=0,d=max-min;if(d){if(max===r)h=60*((g-b)/d%6);else if(max===g)h=60*((b-r)/d+2);else h=60*((r-g)/d+4)}if(h<0)h+=360;var rotation=(Math.round(h-13)+360)%360;return "brightness(0) saturate(100%) invert(16%) sepia(95%) saturate(4000%) hue-rotate("+rotation+"deg) brightness(94%) contrast(96%)"}
-function acApplyPrefs(){var p=acPrefs(),popup=acSettingsPopup();document.documentElement.style.setProperty("--ac-replacement-color",acAccent());document.documentElement.style.setProperty("--ac-highlight-explt-color",acColorFor("highlightEXPLT"));document.documentElement.style.setProperty("--ac-badge-outline-color",acColorFor("highlightBadgeOutline"));document.documentElement.style.setProperty("--ac-fake-e-color",acColorFor("highlightFakeE"));document.documentElement.style.setProperty("--ac-equaliser-filter",acEqualiserFilter());if(popup)popup.style.backgroundColor="rgba(40,40,40,"+(p.opacity/100)+")";if(document.body){document.body.classList.toggle("ac-color-enabled",p.colorEnabled);document.body.setAttribute("data-ac-show-badge-outline",p.showBadgeOutline?"1":"0");document.body.setAttribute("data-ac-show-fake-e",p.showFakeE?"1":"0");["highlightEx","highlightEXPLT","highlightVolume","highlightProgress","highlightIcons","highlightTrackRows"].forEach(function(k){document.body.setAttribute("data-ac-"+k,p[k]?"1":"0")})}repPaint(u);paintVolumePercent();paintRms();paintSwap();paintTrackToggle()}
+function acApplyPrefs(){var p=acPrefs(),popup=acSettingsPopup();document.documentElement.style.setProperty("--ac-replacement-color",acAccent());document.documentElement.style.setProperty("--ac-highlight-explt-color",acColorFor("highlightEXPLT"));var theme=document.documentElement.style;
+  theme.setProperty("--ac-native-e",p.colorEnabled&&p.highlightBadgeOutline?"#ff6175":"#b3b3b3");
+  theme.setProperty("--ac-native-live",acColorFor("highlightBadgeOutline"));
+  theme.setProperty("--ac-added-e",p.colorEnabled&&p.highlightFakeE?"#ff6175":"#b3b3b3");
+  theme.setProperty("--ac-added-live",acColorFor("highlightFakeE"));
+  document.documentElement.style.setProperty("--ac-equaliser-filter",acEqualiserFilter());if(popup)popup.style.backgroundColor="rgba(40,40,40,"+(p.opacity/100)+")";if(document.body){document.body.classList.toggle("ac-color-enabled",p.colorEnabled);document.body.setAttribute("data-ac-show-badge-outline",p.showBadgeOutline?"1":"0");document.body.setAttribute("data-ac-show-fake-e",p.showFakeE?"1":"0");["highlightEx","highlightEXPLT","highlightVolume","highlightProgress","highlightIcons","highlightTrackRows"].forEach(function(k){document.body.setAttribute("data-ac-"+k,p[k]?"1":"0")})}repPaint(u);paintVolumePercent();paintRms();paintSwap();paintTrackToggle()}
 function acSavePrefs(changes){var p=Object.assign({},acPrefs(),changes);try{localStorage.setItem(AC_PREFS_KEY,JSON.stringify(p))}catch(e){Spicetify.showNotification("Не удалось сохранить настройки");return false}acApplyPrefs();return true}
 function paintTrackToggle(){
   paintSettingsActions();
@@ -323,7 +328,7 @@ function acCollectDiagnosticReport(){
   };
 }
 function acSettingsPopup(){return document.getElementById("ac-settings-popup")}
-function paintSettingsActions(){var ex=document.getElementById("ac-settings-ex"),explt=document.getElementById("ac-settings-explt"),id=v(),available=!!(id&&swapUrl()),excluded=isNoSwap(id),playingReplacement=!!SES;if(ex){ex.disabled=!available;ex.dataset.active=available&&!excluded?"1":"0";ex.textContent=available&&!excluded?"Ex ✓":"Ex";ex.style.color=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.borderColor=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.backgroundColor=available&&!excluded?acTint("highlightEx",.18):"transparent"}if(explt){explt.disabled=!available;explt.dataset.active=playingReplacement?"1":"0";explt.textContent=playingReplacement?"EXPLT ✓":"EXPLT";explt.style.color=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.borderColor=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.backgroundColor=available&&playingReplacement?acTint("highlightEXPLT",.18):"transparent"}}
+function paintSettingsActions(){var ex=document.getElementById("ac-settings-ex"),explt=document.getElementById("ac-settings-explt"),id=v(),available=!!(id&&swapUrl()),excluded=isNoSwap(id),playingReplacement=acState==="Подмена";if(ex){ex.disabled=!available;ex.dataset.active=available&&!excluded?"1":"0";ex.textContent=available&&!excluded?"Ex ✓":"Ex";ex.style.color=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.borderColor=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.backgroundColor=available&&!excluded?acTint("highlightEx",.18):"transparent"}if(explt){explt.disabled=!available;explt.dataset.active=playingReplacement?"1":"0";explt.textContent=playingReplacement?"E ✓":"E";explt.style.color=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.borderColor=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.backgroundColor=available&&playingReplacement?acTint("highlightEXPLT",.18):"transparent"}}
 var AC_TRACK_REVIEW_KEY="ac_track_review_queue",AC_TRACK_REVIEW_LIMIT=100,AC_REVIEW_AUTO_SEEN=Object.create(null);
 function acReadTrackReviewQueue(){try{var value=JSON.parse(localStorage.getItem(AC_TRACK_REVIEW_KEY)||"[]");return Array.isArray(value)?value:[]}catch(e){return[]}}
 function acAddCurrentTrackToReviewQueue(){
@@ -450,7 +455,7 @@ function toggleAcSettings(){
     var controls=document.createElement("div");controls.style.cssText="display:flex;flex-direction:column;gap:10px;margin:2px 0 14px";
     function legend(code,id,description,handler){var item=document.createElement("div");item.style.cssText="display:flex;flex-direction:column;gap:5px";var badge=document.createElement("button");badge.type="button";badge.id=id;badge.textContent=code;badge.style.cssText="display:inline-flex;align-self:flex-start;align-items:center;justify-content:center;min-width:48px;height:28px;padding:0 10px;border:1px solid #777;border-radius:5px;background:transparent;color:#fff;font:inherit;font-weight:700;box-sizing:border-box;cursor:pointer";badge.addEventListener("click",handler);var note=document.createElement("span");note.textContent=description;note.style.cssText="color:#b3b3b3;line-height:16px";item.appendChild(badge);item.appendChild(note);controls.appendChild(item)}
     legend("Ex","ac-settings-ex","Не заменять текущий трек на нецензурную версию.",function(){var id=v();if(id)setNoSwap(id,!isNoSwap(id));paintSettingsActions()});
-    legend("EXPLT","ac-settings-explt","Переключает версию трека с цензурной на нецензурную.",function(){toggleSwap();paintSettingsActions()});
+    legend("E","ac-settings-explt","Розовая E — есть замена. Зелёная E в плеере — звучит замена. Нажмите для переключения.",function(){toggleSwap();paintSettingsActions()});
     section.appendChild(controls);
     category("Нормализация громкости (RMS)");
     var rmsGlobalRow=document.createElement("div");rmsGlobalRow.style.cssText="display:flex;align-items:center;gap:10px;margin:10px 0";
@@ -469,25 +474,25 @@ function toggleAcSettings(){
     rmsPaintValues();
    category("Интерфейс при замене");
    checkbox("colorEnabled","Подсвечивать интерфейс при замене");
-   checkbox("buttonBackground","Цветная подложка кнопок Ex и EXPLT");
+   checkbox("buttonBackground","Цветная подложка дополнительных кнопок");
    var color=document.createElement("input");color.type="color";color.value=prefs.color;color.addEventListener("input",function(){acSavePrefs({color:color.value})});row("Цвет подсветки",color);
    var opacity=document.createElement("input");opacity.type="range";opacity.min="25";opacity.max="100";opacity.step="1";opacity.value=String(prefs.opacity);opacity.style.width="140px";var opacityValue=document.createElement("span");opacityValue.textContent=prefs.opacity+"%";opacity.addEventListener("input",function(){var n=Number(opacity.value);opacityValue.textContent=n+"%";acSavePrefs({opacity:n})});var opacityControls=document.createElement("span");opacityControls.style.cssText="display:inline-flex;align-items:center;gap:8px";opacityControls.appendChild(opacity);opacityControls.appendChild(opacityValue);row("Прозрачность окна",opacityControls);
    category("Отображение кнопок");
   checkbox("showEx","Исключение трека — Ex");
-   checkbox("showEXPLT","Переключатель замены — EXPLT");
+   checkbox("showEXPLT","Кнопка E рядом с воспроизведением");
    checkbox("showRMS","Кнопка нормализации громкости — RMS");
    checkbox("showReviewQuick","Иконка добавления в ручную проверку");
-  checkbox("showBadgeOutline","Обводка Explicit у треков с заменой");
-  checkbox("showFakeE","Показывать отдельную E у треков без Explicit");
+  checkbox("showBadgeOutline","Перекрашивать штатную E Spotify");
+  checkbox("showFakeE","Добавлять E, если у трека её нет");
    category("Какие элементы подсвечивать");
   checkbox("highlightEx","Кнопка Ex");
-  checkbox("highlightEXPLT","Кнопка EXPLT");
+  checkbox("highlightEXPLT","Кнопка E в плеере");
   checkbox("highlightVolume","Ползунок и громкость замены");
   checkbox("highlightProgress","Полосы прогресса");
   checkbox("highlightIcons","Иконки управления (лайк, очередь, текст)");
   checkbox("highlightTrackRows","Трек в списках и библиотеке");
-  checkbox("highlightBadgeOutline","Цвет обводки Explicit");
-  checkbox("highlightFakeE","Цвет отдельной E и EXPLT-метки");
+  checkbox("highlightBadgeOutline","Цвет штатной E");
+  checkbox("highlightFakeE","Цвет добавленной E");
   subhead("Обновление баз");
   var behavior=document.createElement("select");behavior.style.cssText="background:#3e3e3e;color:#fff;border:1px solid #777;border-radius:4px;padding:5px";[["ask","Спрашивать перед обновлением"],["auto","Обновлять автоматически"]].forEach(function(item){var option=document.createElement("option");option.value=item[0];option.textContent=item[1];behavior.appendChild(option)});behavior.value=window.__AC_INDEX_UPDATER&&window.__AC_INDEX_UPDATER.getBehavior?window.__AC_INDEX_UPDATER.getBehavior():"ask";behavior.addEventListener("change",function(){var updater=window.__AC_INDEX_UPDATER;if(updater&&updater.setBehavior){updater.setBehavior(behavior.value);Spicetify.showNotification(behavior.value==="auto"?"Автообновление включено":"Подтверждение обновлений включено")}});row("Поведение обновлений",behavior);
   subhead("Базы");
@@ -536,14 +541,21 @@ function makeSwap(){
   if(!sh){var rp=document.querySelector('[data-testid="control-button-repeat"]');sh=rp&&rp.parentElement&&rp.parentElement.firstElementChild}
   if(!sh||!sh.parentElement)return null;
    var b=document.createElement("button");
-  b.id="ac-swap";b.type="button";b.textContent="E";
+  b.id="ac-swap";b.type="button";
+  var mark=document.createElement("span");mark.textContent="E";b.appendChild(mark);
+  b.addEventListener("contextmenu",function(e){e.preventDefault();e.stopPropagation();acOpenPlayer()});
    b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();if(swapUrl())toggleSwap()});
    var play=document.querySelector('[data-testid="control-button-playpause"]');
    var host=(play&&play.parentElement)||sh.parentElement;
    var rms=makeRms();if(rms)host.insertBefore(rms,play||sh);host.insertBefore(b,play?play.nextSibling:sh);
    SWAP=b;return b;
 }
+var acLastPaint="";
 function paintSwap(){
+  if(acLastPaint!==acState){
+    acLastPaint=acState;
+    window.dispatchEvent(new Event("anticensor:playback"));
+  }
   paintSettingsActions();
   var prefs=acPrefs(),play=document.querySelector('[data-testid="control-button-playpause"]'),rms=makeRms();
   if(rms&&play&&play.parentElement&&rms.parentElement!==play.parentElement)play.parentElement.insertBefore(rms,play);
@@ -552,17 +564,14 @@ function paintSwap(){
   if(!b)return;
    var available=!!(v()&&swapUrl()&&!isNoSwap(v())),on=acState==="Подмена";
    b.style.display=available?"inline-flex":"none";
-   b.textContent=on?"E":r?"…":"E";
+
    b.setAttribute("aria-pressed",String(on));
    b.disabled=!available;b.dataset.available=available?"1":"0";
    b.dataset.on=on?"1":"0";
-   b.style.color=!available?"#777":on?acColorFor("highlightEXPLT"):"#fff";
-   b.style.borderColor=!available?"#555":on?acColorFor("highlightEXPLT"):"#fff";
-   b.style.backgroundColor=available&&on?acTint("highlightEXPLT",.18):"transparent";
-   b.style.cursor=available?"pointer":"not-allowed";
-   b.style.opacity=available?"1":"0.65";
-  var t=on?"\u0412\u0435\u0440\u043d\u0443\u0442\u044c \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e":"\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044e \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
-   b.title=r?"Вернуть Spotify":t;b.setAttribute("aria-label",b.title);
+   b.firstElementChild.style.backgroundColor=on?acColorFor("highlightEXPLT"):prefs.colorEnabled&&prefs.highlightEXPLT?"#ff6175":"#b3b3b3";
+   var action=on?"Вернуть оригинал":r?"Отменить":"Включить замену";
+   var hint=acState+" · "+action+" · ПКМ — AntiCensor";
+   if(b.title!==hint){b.title=hint;b.setAttribute("aria-label",hint)}
    paintRms();
  }
 var CTXAT=0;
@@ -698,12 +707,12 @@ setInterval(function(){
   var s=document.getElementById("ac-red-vol");
   if(s)return;
   s=document.createElement("style"),s.id="ac-red-vol";
-   s.textContent='[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"]{color:#e91429!important;opacity:1!important}[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{fill:#e91429!important}body.anticensor-replaced .x-progressBar-fillColor{background-color:#e91429!important}body.anticensor-replaced .x-progressBar-progressFillColor{background-color:color-mix(in srgb,var(--ac-replacement-color,#e91429) 35%,transparent)!important}body.anticensor-replaced .progress-bar__slider{background-color:#e91429!important}body.anticensor-replaced .encore-bright-accent-set{background-color:#e91429!important;color:#fff!important}body.anticensor-replaced .encore-bright-accent-set svg{fill:currentColor!important}#ac-swap{-webkit-appearance:none;appearance:none;background:transparent;border:1.5px solid currentColor;border-radius:4px;color:inherit;font-size:12px;font-weight:700;line-height:20px;font-family:inherit;height:20px;min-width:20px;padding:0 4px;margin:0;cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:none}#ac-swap[data-on="1"]{border-color:var(--ac-highlight-explt-color,#e91429);color:var(--ac-highlight-explt-color,#e91429)}#ac-swap:hover{filter:brightness(1.2)}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive{color:#e91429!important}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent{color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent svg{fill:#e91429!important}body.anticensor-replaced [data-testid="add-button"],body.anticensor-replaced [data-testid="add-button"] *{color:#e91429!important}body.anticensor-replaced [data-testid="add-button"] svg,body.anticensor-replaced [data-testid="add-button"] path{fill:#e91429!important}body.anticensor-replaced img[src*="equaliser"]{filter:brightness(0) saturate(100%) invert(16%) sepia(95%) saturate(4000%) hue-rotate(347deg) brightness(94%) contrast(96%)!important}body.anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle{color:#e91429!important}body.anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"]{color:#e91429!important}body.anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem svg[style*="--text-bright-accent"]{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem:has([class*="dnLJySP7"]) svg{fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"],body.anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"]:before,body.anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:#e91429!important}';
+   s.textContent='[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"]{color:#e91429!important;opacity:1!important}[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{fill:#e91429!important}body.anticensor-replaced .x-progressBar-fillColor{background-color:#e91429!important}body.anticensor-replaced .x-progressBar-progressFillColor{background-color:color-mix(in srgb,var(--ac-replacement-color,#e91429) 35%,transparent)!important}body.anticensor-replaced .progress-bar__slider{background-color:#e91429!important}body.anticensor-replaced .encore-bright-accent-set{background-color:#e91429!important;color:#fff!important}body.anticensor-replaced .encore-bright-accent-set svg{fill:currentColor!important}#ac-swap{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin:0;padding:0;border:0;background:transparent;cursor:pointer}#ac-swap span{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:3px;color:#000!important;font:800 11px/1 Arial,sans-serif}#ac-swap:hover{transform:scale(1.06);filter:brightness(1.1)}#ac-swap:focus-visible{outline:2px solid currentColor;border-radius:50%}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive{color:#e91429!important}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent{color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent svg{fill:#e91429!important}body.anticensor-replaced [data-testid="add-button"],body.anticensor-replaced [data-testid="add-button"] *{color:#e91429!important}body.anticensor-replaced [data-testid="add-button"] svg,body.anticensor-replaced [data-testid="add-button"] path{fill:#e91429!important}body.anticensor-replaced img[src*="equaliser"]{filter:brightness(0) saturate(100%) invert(16%) sepia(95%) saturate(4000%) hue-rotate(347deg) brightness(94%) contrast(96%)!important}body.anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle{color:#e91429!important}body.anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"]{color:#e91429!important}body.anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem svg[style*="--text-bright-accent"]{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem:has([class*="dnLJySP7"]) svg{fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"],body.anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"]:before,body.anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:#e91429!important}';
   var extra=document.createElement("style");extra.id="ac-highlight-options";extra.textContent='body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .x-progressBar-fillColor,body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .x-progressBar-progressFillColor,body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .progress-bar__slider{background-color:revert!important}body.ac-color-enabled[data-ac-highlightVolume="0"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"],body.ac-color-enabled[data-ac-highlightVolume="0"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{color:revert!important;fill:revert!important}body.ac-color-enabled[data-ac-highlightEXPLT="0"] #ac-swap[data-on="1"]{border-color:#b3b3b3!important;color:#b3b3b3!important}body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced button.encore-internal-color-text-bright-accent,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="add-button"],body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="add-button"] *{color:revert!important;fill:revert!important}body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced img[src*="equaliser"]{filter:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle,body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="tab"][aria-selected="true"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:revert!important;--encore-icon-fill:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="tab"][aria-selected="true"]:before,body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:revert!important}';document.head.appendChild(extra);
    document.head.appendChild(s);
    var equaliserStyle=document.getElementById("ac-equaliser-color");if(!equaliserStyle){equaliserStyle=document.createElement("style");equaliserStyle.id="ac-equaliser-color";equaliserStyle.textContent='body.anticensor-replaced img[src*="equaliser"]{filter:var(--ac-equaliser-filter,grayscale(1))!important}';document.head.appendChild(equaliserStyle)}
 })();
-window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,ses:acState==="Подмена",man:SES?!!SES.userMuted:null,was:SES?!!SES.userMuted:null,rv:r?r.muted:null,sld:!!S,tgt:nativeTarget()}};
+window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,ses:acState==="Подмена",state:acState,issue:acIssue,man:SES?!!SES.userMuted:null,was:SES?!!SES.userMuted:null,rv:r?r.muted:null,sld:!!S,tgt:nativeTarget()}};
 '@
 $life = $life.Replace('#e91429', 'var(--ac-replacement-color,#e91429)').Replace('body.anticensor-replaced ', 'body.anticensor-replaced.ac-color-enabled ').Replace('color:var(--ac-replacement-color,#e91429);font-size:14px', 'font-size:14px').Replace('rhost.appendChild(rlabel)}rlabel.textContent', 'rhost.appendChild(rlabel)}rlabel.style.color=acColorFor("highlightVolume");rlabel.textContent')
 $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life)
@@ -754,7 +763,7 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="2.1.0";' + "`n" + $js
+$js = 'window.__AC_VERSION="2.1.1";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))

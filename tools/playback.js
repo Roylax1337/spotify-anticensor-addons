@@ -1,7 +1,7 @@
 // Spotify owns the timeline. Keep its stream audible until the second source
 // is playing at the right position and Spotify confirms the mute.
 var acAutomatic = localStorage.getItem("ac_mode") !== "spotify";
-var acState = "Spotify", acOffset = 0, acTrackId = null;
+var acState = "Spotify", acIssue = "", acOffset = 0, acTrackId = null;
 function acPosition() {
   return Spicetify.Player.getProgress()/1000 + acOffset/1000;
 }
@@ -46,10 +46,15 @@ function acOriginal() {
   if (r) r.muted = true;
   if (!SES) return;
   SES = null;
-  J();
+  try { J(); } catch (e) { console.warn("[AntiCensor] Volume UI",e); }
   if (r?.native && !USER_MUTED) {
     LMUT=Date.now();
-    Spicetify.Player.setVolume(u);
+    const restore=++VGEN;
+    try { Spicetify.Player.setVolume(u); } catch { volTo(u,5); }
+    // A delayed mute acknowledgement can arrive after a seek or a pause.
+    setTimeout(()=>{
+      if (restore===VGEN && !SES && !USER_MUTED && isMuted()) volTo(u,3);
+    },350);
   } else if (!USER_MUTED) volTo(u, 5);
   else setNative(true);
 }
@@ -62,6 +67,7 @@ function release() {
   acDispose(r);
   r = null;
   acState = "Spotify";
+  acIssue = "";
   paintSwap();
   paintTrackToggle();
 }
@@ -70,11 +76,11 @@ function toggleSwap() {
   const url = swapUrl();
   if (url && !isNoSwap(v())) x(url);
 }
-function x(url) {
+function x(url, useTimerOnce=false) {
   release();
   const id = v(), gen = GEN, player = Spicetify.Player;
   if (!id || !url || isNoSwap(id) || isKnownNoReplace(id)) return;
-  if (acSignal) return acStartSignal(url,id);
+  if (acSignal && !useTimerOnce) return acStartSignal(url,id);
   if (s && m===url && !s.error) {
     r=s;
     s=m=null;
@@ -94,7 +100,7 @@ function x(url) {
   function wait() {
     if (!live()) return;
     clearTimeout(confirmTimer);
-    if (playing) deadline=Date.now()+15000;
+    if (acState==="Подмена") deadline=Date.now()+15000;
     playing=false;
     muteStart=0;
     acOriginal();
@@ -126,7 +132,7 @@ function x(url) {
         acState=position<0 ? "Ожидание" : "Пауза";
         return;
       }
-      if (!playing && Date.now()>deadline) return fail();
+      if (acState!=="Подмена" && Date.now()>deadline) return fail();
       if (audio.readyState<1) return;
       if (Number.isFinite(audio.duration) && position>=audio.duration) return release();
       const drift=audio.currentTime-position;
@@ -190,7 +196,7 @@ function x(url) {
   function resumed() {
     if (live() && !playing && !audio.paused && !audio.seeking && audio.readyState>=3) started();
   }
-  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:release,error};
+  const events={playing:started,waiting:wait,seeking:wait,canplay:tick,timeupdate:resumed,ended:()=>{if (live()) release()},error};
   for (const [name,fn] of Object.entries(events)) audio.addEventListener(name,fn);
   player.addEventListener("onplaypause",tick);
   const timer=setInterval(tick,120);
@@ -203,7 +209,8 @@ function x(url) {
   tick();
 }
 function V() {
-  function change() {
+  function change(force=false) {
+    if (force!==true && acTrackId && acTrackId===v()) return;
     release();
     acTrackId=v();
     acOffset=Math.max(-5000,Math.min(5000,Number(localStorage.getItem("ac_offset_"+acTrackId))||0));
@@ -217,7 +224,7 @@ function V() {
   }
   window.addEventListener("anticensor:index-changed",()=>{
     if (isKnownNoReplace(v())) release();
-    else if (!r && acAutomatic) change();
+    else if (!r && acAutomatic && !acIssue) change(true);
     else acPreload();
   });
   setInterval(()=>{
@@ -240,11 +247,19 @@ function acOpenPlayer() {
       .ac-player{font:inherit;color:var(--spice-text,#fff);padding:0 0 8px;min-width:0}
       .ac-player .ac-song{display:flex;align-items:center;gap:14px;padding:4px 0 20px}
       .ac-player .ac-art{width:64px;height:64px;border-radius:6px;object-fit:cover;flex:none}
-      .ac-player .ac-info{min-width:0}
+      .ac-player .ac-info{min-width:0;flex:1}
+      .ac-player .ac-song{border-bottom:1px solid #ffffff1a;margin-bottom:8px}
+      .ac-player .ac-song .ac-mark{flex:none;color:#121212;background:#ff6175;border-radius:3px;font-size:11px;font-weight:800;padding:1px 5px}
+      .ac-player .ac-song .ac-mark[data-live="true"]{background:#1ed760}
+      .ac-player .ac-issue{background:#ffffff0d;border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.45;margin:12px 0}
+      .ac-player .ac-issue button{display:block;color:var(--spice-button-active,#1ed760);padding:8px 0 0}
+      .ac-player .ac-issue button:hover{text-decoration:underline}
+      .ac-player .ac-choice:hover:not(:disabled){color:var(--spice-button-active,#1ed760)}
+      .ac-player [hidden]{display:none!important}
       .ac-player strong,.ac-player small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .ac-player strong{font-size:16px}
       .ac-player small{font-size:14px;color:var(--spice-subtext,#b3b3b3);margin-top:3px}
-      .ac-player output{font-size:13px;font-weight:700;color:var(--spice-subtext,#b3b3b3)}
+      .ac-player output{display:block;margin-top:5px;font-size:13px;font-weight:700;color:var(--spice-subtext,#b3b3b3)}
       .ac-player output[data-live="true"]{color:var(--spice-button-active,#1ed760)}
       .ac-player button{font:inherit;font-weight:700;color:inherit;cursor:pointer;background:transparent;border:0}
       .ac-player button:disabled{opacity:.45;cursor:default}
@@ -262,10 +277,12 @@ function acOpenPlayer() {
     </style>
     <div class="ac-song"><img class="ac-art" alt="" hidden><div class="ac-info">
       <strong></strong><small></small><output aria-live="polite"></output>
-    </div></div>
-    <button class="ac-choice ac-signal" role="switch">Сверять по звуку</button>
+    </div><span class="ac-mark" title="Есть версия без цензуры" hidden>E</span></div>
+    <div class="ac-issue" hidden><span></span>
+      <button>Включить по таймеру для этого трека</button></div>
+    <button class="ac-choice ac-signal" role="switch">Синхронизация по звуку</button>
     <button class="ac-choice ac-auto" role="switch">Автоподмена</button>
-    <button class="ac-choice ac-skip" role="switch">Всегда Spotify для этого трека</button>
+    <button class="ac-choice ac-skip" role="switch">Всегда слушать оригинал этого трека</button>
     <div class="ac-time"><label for="ac-offset">Сдвиг</label>
       <input id="ac-offset" type="range" min="-5000" max="5000" step="50">
       <button title="Сбросить сдвиг" aria-label="Сбросить сдвиг"></button></div>
@@ -274,6 +291,11 @@ function acOpenPlayer() {
   const automatic=el(".ac-auto"), skip=el(".ac-skip"), offset=el("input"), reset=el(".ac-time button");
   const swap=el(".ac-switch"), status=el("output");
   const signal=el(".ac-signal");
+  const issue=el(".ac-issue"), mark=el(".ac-mark");
+  el(".ac-issue button").onclick=()=>{
+    if (acIssue && !isNoSwap(v())) x(swapUrl(),true);
+    paint();
+  };
   signal.style.display=acPaired?"flex":"none";
   signal.onclick=()=>{
     release();
@@ -294,18 +316,34 @@ function acOpenPlayer() {
     const cover=image?.replace(/^spotify:image:/,"https://i.scdn.co/image/");
     art.hidden=!cover;
     if (cover && art.getAttribute("src")!==cover) art.src=cover;
-    el("strong").textContent=item?.name || "Ничего не играет";
-    el("small").textContent=(item?.artists||[]).map(a=>a.name).join(", ");
+    const name=item?.name || "Ничего не играет";
+    const artists=(item?.artists||[]).map(a=>a.name).join(", ");
+    if (el("strong").textContent!==name) el("strong").textContent=name;
+    if (el("small").textContent!==artists) el("small").textContent=artists;
     const state=excluded ? "В исключениях" : !available ? "Нет замены" : acState;
-    if (status.textContent!==state) status.textContent=state;
+    const timerOnce=acSignal && r && !r.native;
+    const remaining=r?.deadline && Math.ceil((r.deadline-performance.now())/1000);
+    const label=timerOnce ? state+" · по таймеру" :
+      remaining>0 && !excluded && available ? state+" · до "+remaining+" с" : state;
+    if (status.textContent!==label) status.textContent=label;
+    mark.hidden=!available || excluded;
+    mark.dataset.live=String(state==="Подмена");
+    issue.hidden=!acIssue || !available || excluded;
+    if (!issue.hidden) {
+      const hint=acIssue==="offline" ? "Запусти AntiCensorSync или переустанови мод." :
+        ["no-session","no-samples","silent","capture-error","muted"].includes(acIssue)
+        ? "Проверь громкость Spotify и выбери основной выход Windows на этом ПК."
+        : "Играет оригинал Spotify. Можно повторить попытку или вручную подобрать сдвиг.";
+      if (el(".ac-issue span").textContent!==hint) el(".ac-issue span").textContent=hint;
+    }
     status.dataset.live=String(state==="Подмена");
     signal.setAttribute("aria-checked",String(acSignal));
-    el(".ac-time").style.display=acSignal?"none":"flex";
+    el(".ac-time").style.display=acSignal && !timerOnce?"none":"flex";
     automatic.setAttribute("aria-checked",String(acAutomatic));
     skip.setAttribute("aria-checked",String(excluded));
     skip.disabled=!id;
     swap.disabled=!available || excluded;
-    swap.textContent=r ? "Вернуть Spotify" : "Включить замену";
+    swap.textContent=r ? (state==="Подмена" ? "Вернуть оригинал" : "Отменить") : acIssue ? "Повторить" : "Включить замену";
     offset.disabled=reset.disabled=!available || excluded;
     offset.value=String(acOffset);
     reset.textContent=(acOffset>0?"+":"")+acOffset+" мс";

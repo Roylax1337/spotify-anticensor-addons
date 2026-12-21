@@ -15,6 +15,9 @@ public:
     // Interleaved float stereo at the constructor rate. On false, leave the
     // input untouched. The host supplies a fresh position after invalid input.
     bool process(float* audio, unsigned frames) noexcept;
+    // Capture thread only. In addition to EACSync's short probes, compare
+    // longer windows to tolerate quiet mixes and codec/resampler differences.
+    bool matchCapture(float* audio, unsigned frames) noexcept;
     // Compensate only for handoff latency after a positive signal match.
     bool advanceLocked(int64_t frames) noexcept;
     int64_t position() const noexcept { return sync.cursor; }
@@ -23,5 +26,9 @@ private:
     const std::vector<int16_t> pcm;
     std::vector<uint32_t> marks;
     EACSync sync{};
+    static constexpr int stride = 48, blocks = 240, window = stride*blocks;
+    std::vector<float> envelope, history;
+    unsigned filled = 0;
+    bool matchWindow() noexcept;
     float left[maxFrames], right[maxFrames];
 };

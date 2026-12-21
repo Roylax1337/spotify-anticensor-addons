@@ -15,6 +15,6 @@ struct Command {
     float level = 1;
 };
 
-enum class Status { idle, loading, searching, ready, live, unavailable, ended, error };
+enum class Status { idle, loading, searching, ready, live, unavailable, ended, error, noSession, noSamples, silent, captureError, deviceError, decodeError, handoffError };
 using Poll = std::function<bool(Command&, Status)>;
 void render(StereoStream& stream, Command command, const Poll& poll);

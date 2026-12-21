@@ -44,6 +44,19 @@ static void check(unsigned rate) {
     stream.reset(rate / 2);
     assert(!stream.process(audio.data(), n) && audio == silence);
     assert(!stream.process(audio.data(), StereoStream::maxFrames + 1));
+
+    // A soft Windows volume is below the short verifier's gain threshold.
+    stream.reset(0);
+    const int delta=16133;
+    for (int k=0;k<24;++k) {
+        for (unsigned i=0;i<2*n;++i)
+            audio[i]=pcm[2*(delta+k*n)+i]/32768.f*.008f;
+        assert(stream.matchCapture(audio.data(),n)==(k==23));
+    }
+    assert(stream.position()==delta+24*n);
+    audio=silence;
+    assert(stream.process(audio.data(),n));
+    assert(std::fabs(audio[0]-pcm[2*(delta+24*n)]/32768.f*.008f)<1e-5f);
 }
 
 int main() {

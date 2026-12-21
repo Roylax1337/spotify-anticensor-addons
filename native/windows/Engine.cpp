@@ -3,6 +3,7 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
+#include <endpointvolume.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
@@ -12,6 +13,17 @@
 #include <stdexcept>
 #include <vector>
 #include "Engine.h"
+
+// Some MinGW versions only forward-declare this Windows SDK interface.
+#ifndef __IAudioMeterInformation_INTERFACE_DEFINED__
+struct IAudioMeterInformation : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetMeteringChannelCount(UINT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetChannelsPeakValues(UINT,float*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD*) = 0;
+};
+__CRT_UUID_DECL(IAudioMeterInformation,0xc02216f6,0x8c67,0x4b5b,0x9d,0x00,0xd0,0x08,0xe7,0x3e,0x00,0x64)
+#endif
 
 using Microsoft::WRL::ComPtr;
 
@@ -37,6 +49,8 @@ DWORD spotifySession(IMMDevice* endpoint) {
     check(manager->GetSessionEnumerator(&sessions));
     int count = 0;
     check(sessions->GetCount(&count));
+    DWORD selected=0;
+    float loudest=-1;
     for (int i=0; i<count; ++i) {
         ComPtr<IAudioSessionControl> control;
         ComPtr<IAudioSessionControl2> session;
@@ -44,7 +58,7 @@ DWORD spotifySession(IMMDevice* endpoint) {
         DWORD pid;
         if (FAILED(sessions->GetSession(i,&control)) || FAILED(control.As(&session)) ||
             FAILED(session->GetState(&state)) || state!=AudioSessionStateActive ||
-            session->GetProcessId(&pid)!=S_OK || !pid) continue;
+            FAILED(session->GetProcessId(&pid)) || !pid) continue;
         HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
         if (!process) continue;
         wchar_t path[32768];
@@ -52,9 +66,14 @@ DWORD spotifySession(IMMDevice* endpoint) {
         bool found=QueryFullProcessImageNameW(process,0,path,&length)!=FALSE;
         CloseHandle(process);
         auto base=found ? wcsrchr(path,L'\\') : nullptr;
-        if (base && !_wcsicmp(base+1,L"Spotify.exe")) return pid;
+        if (!base || _wcsicmp(base+1,L"Spotify.exe")) continue;
+        // A shared session can return AUDCLNT_S_NO_SINGLE_PROCESS with a valid PID.
+        ComPtr<IAudioMeterInformation> meter;
+        float peak=0;
+        if (SUCCEEDED(control.As(&meter))) meter->GetPeakValue(&peak);
+        if (peak>loudest) { selected=pid; loudest=peak; }
     }
-    return 0;
+    return selected;
 }
 
 class Activation final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
@@ -120,7 +139,8 @@ struct Client {
     ComPtr<IAudioClient> audio;
     void init(ComPtr<IAudioClient> device,bool input) {
         audio=device;
-        WAVEFORMATEX format={WAVE_FORMAT_IEEE_FLOAT,2,sampleRate,sampleRate*8,8,32,0};
+        WAVEFORMATEX format=input ? WAVEFORMATEX{WAVE_FORMAT_PCM,2,sampleRate,sampleRate*4,4,16,0}
+                                  : WAVEFORMATEX{WAVE_FORMAT_IEEE_FLOAT,2,sampleRate,sampleRate*8,8,32,0};
         DWORD flags=AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
         if (input) flags|=AUDCLNT_STREAMFLAGS_LOOPBACK;
         check(audio->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,input?0:300000,0,&format,nullptr));
@@ -141,7 +161,7 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
         pid=spotifySession(endpoint.Get());
         if (!pid) Sleep(100);
     }
-    if (!pid) { poll(command,Status::unavailable); return; }
+    if (!pid) { poll(command,Status::noSession); return; }
 
     Client input,output;
     input.init(processAudio(pid),true);
@@ -160,11 +180,20 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
 
     bool reset=true;
     int64_t matchedAt=0;
-    const auto deadline=GetTickCount64()+20000;
+    const auto start=GetTickCount64();
+    const auto deadline=start+8500;
+    bool packets=false,signal=false;
     while (!matchedAt) {
         if (!poll(command,Status::searching)) return;
         if (GetTickCount64()>deadline) { poll(command,Status::unavailable); return; }
-        if (WaitForSingleObject(input.signal.value,25)!=WAIT_OBJECT_0) continue;
+        if (!signal && GetTickCount64()-start>3000) {
+            poll(command,packets?Status::silent:Status::noSamples);
+            return;
+        }
+        // Some endpoints coalesce event notifications. Drain on a timeout too.
+        if (WaitForSingleObject(input.signal.value,20)==WAIT_FAILED) {
+            poll(command,Status::captureError); return;
+        }
         UINT32 frames;
         check(capture->GetNextPacketSize(&frames));
         while (frames) {
@@ -174,7 +203,14 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
             check(capture->GetBuffer(&bytes,&frames,&flags,nullptr,&stamp));
             const bool valid=bytes && frames>=64 && frames<=StereoStream::maxFrames &&
                              !(flags & AUDCLNT_BUFFERFLAGS_SILENT);
-            if (valid) std::memcpy(scratch.data(),bytes,frames*2*sizeof(float));
+            packets=true;
+            if (valid) {
+                const auto* samples=reinterpret_cast<const int16_t*>(bytes);
+                for (unsigned i=0;i<frames*2;++i) {
+                    scratch[i]=samples[i]/32768.f;
+                    if (std::abs(static_cast<int>(samples[i]))>2) signal=true;
+                }
+            }
             check(capture->ReleaseBuffer(frames));
             if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) reset=true;
             if (valid) {
@@ -183,7 +219,7 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
                     stream.reset(static_cast<int64_t>(ms*sampleRate/1000));
                     reset=false;
                 }
-                if (stream.process(scratch.data(),frames)) {
+                if (stream.matchCapture(scratch.data(),frames)) {
                     const int64_t now=now100ns();
                     const auto end=static_cast<int64_t>(stamp)+frames*10000000LL/sampleRate;
                     matchedAt=!(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && std::abs(now-end)<1000000
@@ -201,13 +237,14 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
     // sample until Spotify has acknowledged that change.
     do {
         if (!poll(command,Status::ready)) return;
-        if (now100ns()-matchedAt>15000000) { poll(command,Status::error); return; }
+        if (now100ns()-matchedAt>15000000) { poll(command,Status::handoffError); return; }
         if (!command.muted) Sleep(2);
     } while (!command.muted);
 
     const int64_t delay=std::max<int64_t>(0,now100ns()-matchedAt);
     if (!stream.advanceLocked(delay*sampleRate/10000000)) { poll(command,Status::ended); return; }
     bool started=false;
+    float level=0;
     while (poll(command,started?Status::live:Status::ready) && command.muted) {
         UINT32 padding=0;
         check(output.audio->GetCurrentPadding(&padding));
@@ -219,8 +256,15 @@ void render(StereoStream& stream, Command command, const Poll& poll) {
             BYTE* buffer;
             check(sink->GetBuffer(frames,&buffer));
             float* samples=reinterpret_cast<float*>(buffer);
-            for (unsigned i=0;i<frames*2;++i)
-                samples[i]=std::clamp(scratch[i]*command.level,-1.f,1.f);
+            // Bound sudden level changes and fade in over the first 5 ms.
+            const auto ramp=std::min<UINT32>(frames,sampleRate/200);
+            const float step=(command.level-level)/ramp;
+            for (unsigned i=0;i<frames;++i) {
+                if (i<ramp) level+=step;
+                samples[2*i]=std::clamp(scratch[2*i]*level,-1.f,1.f);
+                samples[2*i+1]=std::clamp(scratch[2*i+1]*level,-1.f,1.f);
+            }
+            level=command.level;
             check(sink->ReleaseBuffer(frames,0));
             if (!started) { check(output.audio->Start()); started=true; }
         }

@@ -81,9 +81,11 @@ function LA(item, spotifyId) {
 }
 function FI(){return LA(Spicetify.Player.data&&Spicetify.Player.data.item, v())}
 function FN(it){return LA(it, it && (it.uri || '').split(':').pop())}
-window.__AC_LOOKUP = function (id, title, artists) {
+window.__AC_LOOKUP = function (id, title, artists, durationMs) {
   if (spotifyMatchRows.get(String(id || ""))?.status === "Не совпадает") return null;
-  return LA({name: title, artists: artists.map(name => ({name}))}, id);
+  if (id && typeof w==="function" && w().has(id)) return null;
+  const legacy=id && window.__AC_DB && E(id,window.__AC_DB);
+  return legacy || LA({name:title,artists,durationMs}, id);
 };
 window.__AC_LOOKUP_DIAG = function (id, title, artists) {
   const spotifyId = String(id || "");

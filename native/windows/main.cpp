@@ -74,17 +74,20 @@ void playback() {
         Command first=current;
         processed=first.epoch;
         auto stream=cache.at(first.source);
-        if (!stream) { status=Status::error; continue; }
+        if (!stream) { status=Status::decodeError; continue; }
         lock.unlock();
+        Status phase=Status::searching;
         auto poll=[&](Command& command,Status next) {
             std::lock_guard update(guard);
             if (!fresh() || first.epoch!=current.epoch || first.source!=current.source) return false;
             command=current;
-            status=next;
+            phase=status=next;
             return true;
         };
         try { render(*stream,first,poll); }
-        catch (const std::exception&) { poll(first,Status::error); }
+        catch (const std::exception&) {
+            poll(first,phase==Status::searching ? Status::captureError : Status::deviceError);
+        }
         lock.lock();
     }
     lock.unlock();
@@ -104,14 +107,15 @@ std::string handle(const std::string& body,const std::string& secret) {
     }
     cmd.received=GetTickCount64();
     std::lock_guard update(guard);
-    if (fresh() && cmd.serial<=current.serial) return "stale";
+    if (cmd.serial<=current.serial && fresh()) return "stale";
     if (!fresh() || cmd.epoch!=current.epoch || cmd.source!=current.source) {
         if (cmd.muted || (cmd.epoch==current.epoch && !cmd.source.empty())) return "reset";
         status=cmd.source.empty()?Status::idle:Status::loading;
     }
     current=cmd;
     changed.notify_all();
-    static const char* names[]={"idle","loading","searching","ready","live","unavailable","ended","error"};
+    static const char* names[]={"idle","loading","searching","ready","live","unavailable","ended","error",
+        "no-session","no-samples","silent","capture-error","device-error","decode-error","handoff-error"};
     return names[static_cast<int>(status)];
 }
 

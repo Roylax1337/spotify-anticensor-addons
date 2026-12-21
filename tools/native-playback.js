@@ -28,116 +28,155 @@ async function acCommand(epoch,key,position,muted,level,next=acNextKey) {
 function acStopSignal(next="-") {
   acCommand(acStamp(),"-",0,false,0,next).catch(()=>{});
 }
+const acFailures={
+  "no-session":"Не найден сеанс Spotify на основном выходе Windows",
+  "no-samples":"Windows не передаёт звук Spotify",
+  silent:"В сигнале Spotify тишина",
+  "capture-error":"Не удалось получить звук Spotify",
+  "device-error":"Устройство воспроизведения недоступно",
+  "decode-error":"Не удалось загрузить или открыть замену",
+  "handoff-error":"Spotify не подтвердил переключение",
+  unavailable:"Записи не совпали по звуку",
+  reset:"Прервалась связь с модулем Windows",
+  stale:"Модуль занят другой сессией",
+  offline:"Модуль Windows недоступен",
+  timeout:"Истекло время загрузки",
+  searchTimeout:"Не удалось завершить сверку по звуку",
+  source:"Источник не поддерживается",
+  muted:"В Spotify выключен звук"
+};
 function acStartSignal(url,id) {
   const source=acSource(url);
-  if (source==="-") { acState="Источник не поддерживается"; return; }
-  const player=Spicetify.Player;
-  const gen=GEN;
-  // Only a volume control proxy. No Audio element, second transport or
-  // timer-based seeking: the WASAPI renderer advances in sample frames.
+  const player=Spicetify.Player, gen=GEN;
+  // Only a volume control proxy. The renderer advances in sample frames.
   const control={native:true,isConnected:true,muted:false,volume:1};
   r=control;
-  let epoch=acStamp(),timer=0,last=null,base=1,request=0,awaitingMute=0;
-  let suspended=false;
+  let epoch=acStamp(),timer=0,last=null,base=1,request=0;
+  let suspended=false,watch=0;
   const valid=()=>gen===GEN && r===control;
-  function stop(label) {
+  function stop(code) {
     if (!valid()) return;
     release();
-    acState=label;
+    acIssue=code;
+    acState=acFailures[code] || "Подмена недоступна";
+    paintSwap();
+  }
+  if (source==="-") return stop("source");
+  function cancelWatch() {
+    clearTimeout(watch);
+    control.deadline=0;
+  }
+  // Seek notifications, late polls and repeated 'ready' replies cannot
+  // extend a running deadline. Only a pause or live playback ends the wait.
+  function limit(ms,code) {
+    const until=performance.now()+ms;
+    if (control.deadline && control.deadline<=until) return;
+    clearTimeout(watch);
+    control.deadline=until;
+    watch=setTimeout(()=>stop(code),ms);
   }
   function reset() {
     ++request;
     epoch=acStamp();
     last=null;
-    awaitingMute=0;
-    acStopSignal();
+    acStopSignal(source);
     acOriginal();
     control.muted=false;
   }
   function schedule(ms) {
     clearTimeout(timer);
-    timer=setTimeout(tick,ms);
+    timer=setTimeout(()=>tick().catch(()=>stop("error")),ms);
+  }
+  function paused() {
+    return !player.isPlaying() || player.data?.isBuffering===true;
+  }
+  function jumped(position,now) {
+    if (!last) return false;
+    const elapsed=now-last.now, advance=position-last.position;
+    // The progress counter can be quantized, particularly when minimized.
+    return Math.abs(advance-elapsed)>(SES?750:1400) && Math.abs(advance)>500;
+  }
+  function changed() {
+    if (!valid()) return;
+    if (paused()) {
+      if (suspended) return;
+      suspended=true;
+      cancelWatch();
+      reset();
+      acState="Пауза";
+      return schedule(250);
+    }
+    if (!suspended && !jumped(player.getProgress(),performance.now())) return;
+    if (!suspended) reset();
+    suspended=false;
+    acState="Загрузка";
+    schedule(0);
   }
   async function tick() {
     if (!valid()) return;
     if (v()!==id || isNoSwap(id)) return release();
-    if (!player.isPlaying() || player.data?.isBuffering) {
-      if (!suspended) reset();
-      suspended=true;
-      acState="Пауза";
-      return schedule(250);
-    }
+    if (paused()) return suspended?schedule(250):changed();
     suspended=false;
     const position=player.getProgress(), now=performance.now();
-    if (last && (Math.abs(position-last.position-(now-last.now))>240 || now-last.now>1250)) {
-      reset();
-      acState="Синхронизация";
-      return schedule(45);
-    }
-    last={position,now};
+    if (!Number.isFinite(position)) return stop("error");
+    if (jumped(position,now)) return changed();
+    if (!last || position!==last.position) last={position,now};
+    if (!SES) limit(22000,"timeout");
     const muted=!!SES && isMuted();
-    if (SES && !muted && (!awaitingMute || now-awaitingMute>700)) {
-      reset();
-      return schedule(100);
-    }
+    if (SES && !muted && acState==="Подмена") return stop("handoff-error");
     const seq=++request;
     const level=control.muted?0:Math.min(4,control.volume/base);
     let status;
     try {
       status=await acCommand(epoch,source,position,muted,level);
     } catch (e) {
-      if (seq===request) stop("Модуль Windows недоступен");
+      if (seq===request) stop("offline");
       return;
     }
     if (!valid() || seq!==request) return;
+    if (v()!==id) return release();
+    if (paused() || jumped(player.getProgress(),performance.now())) return changed();
     if (status==="ready" && !SES) {
-      if (v()!==id || !player.isPlaying() || Math.abs(player.getProgress()-position)>250) return schedule(0);
-      if (isMuted() || !(player.getVolume()>0)) return stop("Spotify без звука");
+      if (isMuted() || !(player.getVolume()>0)) return stop("muted");
       u=player.getVolume();
       USER_MUTED=false;
       ++VGEN;
       SES={userMuted:false,base:u,lastVol:u};
       setRepAudioVolume(u);
       base=Math.max(0.00001,control.volume/rmsMultiplier(id));
-      awaitingMute=performance.now();
+      limit(1300,"handoff-error");
       LMUT=Date.now();
       player.setVolume(0);
-      acState="Синхронизация";
+      acState="Переключение";
       return schedule(12);
     }
     if (status==="live" && muted) {
       if (acState!=="Подмена") {
-        awaitingMute=0;
+        cancelWatch();
         acState="Подмена";
         document.body.classList.add("anticensor-replaced");
         _r(3);
         repPaint(USER_MUTED?0:u);
         paintSwap();
       }
-    } else if (status==="loading") acState="Загрузка";
-    else if (status==="searching") acState="Синхронизация";
-    else if (status==="unavailable") return stop("Совпадение не подтверждено");
-    else if (status==="ended") return stop("Spotify");
-    else if (status!=="ready") return stop("Подмена недоступна");
+    } else if (status==="loading" && !SES) acState="Загрузка";
+    else if (status==="searching" && !SES) {
+      limit(12000,"searchTimeout");
+      acState="Синхронизация";
+    } else if (status==="ended") return release();
+    else if (status!=="ready") return stop(status);
     schedule(status==="ready"?16:status==="live"?100:65);
-  }
-  function changed() {
-    if (!valid()) return;
-    reset();
-    schedule(0);
-  }
-  function progress() {
-    if (last && Math.abs(player.getProgress()-last.position-(performance.now()-last.now))>240) changed();
   }
   c=()=>{
     ++request;
     clearTimeout(timer);
+    cancelWatch();
     player.removeEventListener("onplaypause",changed);
-    player.removeEventListener("onprogress",progress);
-    acStopSignal();
+    player.removeEventListener("onprogress",changed);
+    acStopSignal(acNextKey);
   };
   player.addEventListener("onplaypause",changed);
-  player.addEventListener("onprogress",progress);
+  player.addEventListener("onprogress",changed);
   acState="Загрузка";
   schedule(0);
 }
