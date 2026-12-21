@@ -2,11 +2,11 @@
 title AntiCensor Add-ons
 setlocal DisableDelayedExpansion
 set "TMPDIR="
-set "EXPECTED_SHA256=FAC78E0BE7E655C706CC9D27985DB96A881CBE42DDB46E5B71D90DD2C0576185"
+set "EXPECTED_SHA256=86CE7ED3DF72239AF5AF425165F052600570EDBE7023ADCF4F4303776648FD6F"
 set "PS1=%~dp0tools\install.ps1"
 if exist "%PS1%" goto verify
 :download
-set "URL=https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/a72cfa88738d7e963d68d9f39e589667b500bd8c/tools/install.ps1"
+set "URL=https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/80cf06eb5fc6f859d0b16cba3327e73f7421202d/tools/install.ps1"
 set "AC_INSTALL_DIR=%TEMP%\ac-install-%RANDOM%-%RANDOM%"
 set "PS1=%AC_INSTALL_DIR%\install.ps1"
 mkdir "%AC_INSTALL_DIR%" >nul 2>&1
