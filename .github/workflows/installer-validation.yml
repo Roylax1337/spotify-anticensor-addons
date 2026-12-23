@@ -44,6 +44,7 @@ jobs:
           $playback = [IO.File]::ReadAllText((Resolve-Path 'tools/playback.js'))
           if (-not $bundle.Contains($native)) { throw 'Generated bundle is missing native-playback.js' }
           if (-not $bundle.Contains($playback)) { throw 'Generated bundle is missing playback.js' }
+          if (-not $bundle.Contains('ac-sync-pill')) { throw 'Generated bundle is missing the player status pill' }
           git checkout -- extensions/AntiCensor.js
           if ($LASTEXITCODE -ne 0) { throw 'Could not restore committed bundle for installer hash validation' }
       - name: Validate generated extension and retry behavior
@@ -69,6 +70,10 @@ jobs:
           $extensionExpected = $Matches[1]
           $extensionActual = (Get-FileHash 'extensions/AntiCensor.js' -Algorithm SHA256).Hash
           if ($extensionActual -ne $extensionExpected) { throw 'Extension bundle hash mismatch' }
+          if ($installer -notmatch '\$syncHash = ''([A-Fa-f0-9]{64})''') { throw 'Native renderer hash missing' }
+          $syncExpected = $Matches[1]
+          $syncActual = (Get-FileHash 'native/windows/AntiCensorSync.exe' -Algorithm SHA256).Hash
+          if ($syncActual -ne $syncExpected) { throw 'Native renderer hash mismatch' }
           if ($bat -notmatch 'spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'BAT commit pin missing' }
           $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
           foreach ($name in 'Get-StoreSpotify','Backup-StoreSpotify','Restore-StorePreferences','Find-Spotify') {
