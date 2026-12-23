@@ -6,6 +6,7 @@ on:
       - 'tools/native-playback.js'
       - 'tools/playback.js'
       - 'tools/test-retry.cjs'
+      - '.gitattributes'
       - 'tools/refresh.ps1'
       - 'extensions/AntiCensor.js'
       - 'install.bat'
