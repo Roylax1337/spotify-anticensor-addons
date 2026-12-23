@@ -61,9 +61,9 @@ Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 # Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
 Say 'Проверяю AntiCensor 2.2.3…'
-$bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
+$bundle = if ($PSScriptRoot) { Join-Path $PSScriptRoot '..\extensions\AntiCensor.js' } else { $null }
 $download = $null
-if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
+if (-not $bundle -or -not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
   $download = Join-Path $env:TEMP ('AntiCensor-' + [Guid]::NewGuid().ToString('N') + '.js')
   $bundle = $download
   Invoke-WebRequest $extensionUrl -OutFile $bundle -UseBasicParsing
@@ -76,7 +76,7 @@ $syncHash = 'D78044E682C92FC533DBC3E6FAF3634AF63F9B501ACDDE96C7DE861B0FA4F513'
 $syncRoot = Join-Path $env:LOCALAPPDATA 'AntiCensorSync'
 $syncExe = Join-Path $syncRoot 'AntiCensorSync.exe'
 $pairFile = Join-Path $syncRoot 'pair.txt'
-$syncBundle = Join-Path $PSScriptRoot '..\native\windows\AntiCensorSync.exe'
+$syncBundle = if ($PSScriptRoot) { Join-Path $PSScriptRoot '..\native\windows\AntiCensorSync.exe' } else { $null }
 $syncDownload = $null
 $startupLink = $null
 if ($env:OS -eq 'Windows_NT') {
@@ -87,7 +87,7 @@ if (-not $NoStartup) {
   $startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'AntiCensor Sync.lnk'
   Say 'AntiCensor Sync будет запускаться при входе в Windows. Отключить можно в «Автозагрузке».'
 }
-if (-not (Test-Path -LiteralPath $syncBundle -PathType Leaf)) {
+if (-not $syncBundle -or -not (Test-Path -LiteralPath $syncBundle -PathType Leaf)) {
   $syncDownload = Join-Path $env:TEMP ('AntiCensorSync-' + [Guid]::NewGuid().ToString('N') + '.exe')
   $syncBundle = $syncDownload
   Invoke-WebRequest "https://raw.githubusercontent.com/$Repo/$extensionCommit/native/windows/AntiCensorSync.exe" -OutFile $syncBundle -UseBasicParsing
