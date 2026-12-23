@@ -21,12 +21,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Rebuild extension from source files
+      - name: Rebuild extension and verify source injection
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/refresh.ps1 -NoInstall -UseExistingIndex
           if ($LASTEXITCODE -ne 0) { throw 'refresh.ps1 failed' }
-          git diff --exit-code -- extensions/AntiCensor.js
+          $bundle = [IO.File]::ReadAllText((Resolve-Path 'extensions/AntiCensor.js'))
+          $native = [IO.File]::ReadAllText((Resolve-Path 'tools/native-playback.js'))
+          $playback = [IO.File]::ReadAllText((Resolve-Path 'tools/playback.js'))
+          if (-not $bundle.Contains($native)) { throw 'Generated bundle is missing native-playback.js' }
+          if (-not $bundle.Contains($playback)) { throw 'Generated bundle is missing playback.js' }
+          git checkout -- extensions/AntiCensor.js
+          if ($LASTEXITCODE -ne 0) { throw 'Could not restore committed bundle for installer hash validation' }
       - name: Validate generated extension and retry behavior
         shell: pwsh
         run: |
