@@ -12,9 +12,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency:
-  group: anticensor-sync-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
