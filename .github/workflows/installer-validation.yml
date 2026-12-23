@@ -51,6 +51,11 @@ jobs:
           $expected = $Matches[1]
           $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
           if ($actual -ne $expected) { throw 'BAT hash mismatch' }
+          $installer = Get-Content -Raw 'tools/install.ps1'
+          if ($installer -notmatch "\`$extensionHash = '([A-Fa-f0-9]{64})'") { throw 'Extension hash missing' }
+          $extensionExpected = $Matches[1]
+          $extensionActual = (Get-FileHash 'extensions/AntiCensor.js' -Algorithm SHA256).Hash
+          if ($extensionActual -ne $extensionExpected) { throw 'Extension bundle hash mismatch' }
           if ($bat -notmatch 'spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'BAT commit pin missing' }
           $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
           foreach ($name in 'Get-StoreSpotify','Backup-StoreSpotify','Restore-StorePreferences','Find-Spotify') {
