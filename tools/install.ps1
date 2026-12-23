@@ -17,8 +17,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$extensionCommit = 'b5cd9019f9e7306ad7643f55925ad52add4f9911'
-$extensionHash = '9C2889C105B90F0F9890A1B8BB6D318C9CF5E7EC89ABE8C150AB73040ABEB42F'
+$extensionCommit = '1c766ab19899266586e01bea4f75b52fc6daef09'
+$extensionHash = 'EC485A433BE3A2487D06E06C259851FEB9C0CE4A252C4A3E2BC87BF9BBA71A9F'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
@@ -72,7 +72,7 @@ if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $extensionHas
   Die 'Контрольная сумма AntiCensor.js не совпадает. Скачайте актуальный install.bat отдельно.'
 }
 
-$syncHash = '11BFDC50B918A68563FACA3936E1648AE37D72C67B181CDFCA1D490B70764934'
+$syncHash = 'D78044E682C92FC533DBC3E6FAF3634AF63F9B501ACDDE96C7DE861B0FA4F513'
 $syncRoot = Join-Path $env:LOCALAPPDATA 'AntiCensorSync'
 $syncExe = Join-Path $syncRoot 'AntiCensorSync.exe'
 $pairFile = Join-Path $syncRoot 'pair.txt'
