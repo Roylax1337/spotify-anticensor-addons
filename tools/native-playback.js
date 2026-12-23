@@ -52,6 +52,81 @@ const acFailures={
   source:"Источник не поддерживается",
   muted:"В Spotify выключен звук"
 };
+const acRetryLimits={
+  offline:3,
+  "no-session":3,
+  "no-samples":3,
+  silent:2,
+  "capture-error":3,
+  "output-changed":3,
+  "device-error":3,
+  "decode-error":1,
+  "handoff-error":2,
+  unavailable:2,
+  reset:3,
+  stale:2,
+  timeout:2,
+  searchTimeout:2,
+  error:2,
+  muted:2
+};
+const acRetryDelays=[3000,10000,25000];
+let acRetryTimer=0,acRetryToken=0,acRetryKey="",acRetryCount=0,acRetryLaunching=false;
+function acCancelRetry() {
+  ++acRetryToken;
+  clearTimeout(acRetryTimer);
+  acRetryTimer=0;
+  acRetryKey="";
+  acRetryCount=0;
+}
+function acScheduleRetry(code,url,id) {
+  const max=acRetryLimits[code];
+  if (!max || !url || !acSignal) { acCancelRetry(); return; }
+  const key=id+"|"+url;
+  if (acRetryKey!==key) {
+    acCancelRetry();
+    acRetryKey=key;
+  }
+  clearTimeout(acRetryTimer);
+  if (acRetryCount>=max) {
+    acRetryTimer=0;
+    acIssue=code;
+    acState=acFailures[code] || "Подмена недоступна";
+    paintSwap();
+    return;
+  }
+  const attempt=++acRetryCount;
+  const delay=acRetryDelays[Math.min(attempt-1,acRetryDelays.length-1)];
+  const token=++acRetryToken;
+  acIssue=code;
+  acState="Повтор "+attempt+"/"+max+" через "+Math.ceil(delay/1000)+" с";
+  paintSwap();
+  function run() {
+    if (token!==acRetryToken) return;
+    if (v()!==id || !acSignal || isNoSwap(id) || swapUrl()!==url) {
+      acCancelRetry();
+      return;
+    }
+    const player=Spicetify.Player;
+    let playing=false,buffering=false,audible=false;
+    try {
+      playing=!!player.isPlaying();
+      buffering=!!player.data?.isBuffering;
+      audible=Number(player.getVolume())>0 && !isMuted();
+    } catch {}
+    if (!playing || buffering || !audible) {
+      acState=!playing ? "Ожидание воспроизведения" : buffering ? "Ожидание буферизации" : "Ожидание звука";
+      paintSwap();
+      acRetryTimer=setTimeout(run,1500);
+      return;
+    }
+    acRetryTimer=0;
+    acRetryLaunching=true;
+    try { x(url); }
+    finally { acRetryLaunching=false; }
+  }
+  acRetryTimer=setTimeout(run,delay);
+}
 function acStartSignal(url,id) {
   const source=acSource(url);
   const player=Spicetify.Player, gen=GEN;
@@ -68,10 +143,11 @@ function acStartSignal(url,id) {
   const valid=()=>gen===GEN && r===control;
   function stop(code) {
     if (!valid()) return;
-    release();
+    release(true);
     acIssue=code;
     acState=acFailures[code] || "Подмена недоступна";
     paintSwap();
+    acScheduleRetry(code,url,id);
   }
   if (source==="-") return stop("source");
   function cancelWatch() {
@@ -199,6 +275,7 @@ function acStartSignal(url,id) {
     }
     if (status==="live" && muted) {
       if (acState!=="Подмена") {
+        acCancelRetry();
         cancelWatch();
         acState="Подмена";
         document.body.classList.add("anticensor-replaced");

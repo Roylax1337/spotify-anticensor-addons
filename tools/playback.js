@@ -75,7 +75,8 @@ function acOriginal() {
   } else if (!USER_MUTED) volTo(u, 5);
   else setNative(true);
 }
-function release() {
+function release(preserveRetry=false) {
+  if (!preserveRetry && !acRetryLaunching) acCancelRetry();
   ++GEN;
   clearTimeout(ST);
   if (c) c();
@@ -468,7 +469,8 @@ function acOpenPlayer() {
     mark.dataset.live=String(state==="Подмена");
     issue.hidden=!acIssue || !available || excluded;
     if (!issue.hidden) {
-      const hint=acIssue==="offline" ? "Запусти AntiCensorSync или переустанови мод." :
+      const hint=acRetryTimer ? "Играет оригинал Spotify. AntiCensor автоматически повторит попытку; проверь устройство вывода и громкость." :
+        acIssue==="offline" ? "Запусти AntiCensorSync или переустанови мод." :
         ["no-session","no-samples","silent","capture-error","muted"].includes(acIssue)
         ? "Проверь громкость Spotify и выбери основной выход Windows на этом ПК."
         : "Играет оригинал Spotify. Можно повторить попытку или вручную подобрать сдвиг.";
@@ -481,7 +483,7 @@ function acOpenPlayer() {
     skip.setAttribute("aria-checked",String(excluded));
     skip.disabled=!id;
     swap.disabled=!available || excluded;
-    swap.textContent=r ? (state==="Подмена" ? "Вернуть оригинал" : "Отменить") : acIssue ? "Повторить" : "Включить замену";
+    swap.textContent=r ? (state==="Подмена" ? "Вернуть оригинал" : "Отменить") : acIssue ? "Повторить сейчас" : "Включить замену";
     offset.disabled=reset.disabled=!available || excluded;
     offset.value=String(acOffset);
     reset.textContent=(acOffset>0?"+":"")+acOffset+" мс";

@@ -270,16 +270,17 @@ static int64_t findAttack(const EACSync *s, int64_t clock, const float *l,
         energy += x[i]*x[i];
     }
     if (!(energy > 1e-6f)) return -1;
-    // Check about a second on either side in bounded slices. The work
-    // per input frame stays bounded even on short Bluetooth buffers.
+    // Search the same eight-second recovery range as the indexed matcher,
+    // one bounded slice per callback, including on short Bluetooth buffers.
     int band = n < 4096 ? 8*(int)n : 32768;
-    int count = 1 + (int)s->rate / band;
+    int64_t span = 8LL * s->rate;
+    int count = 1 + (int)(span / band);
     unsigned order = sweep % (2*count+1);
     int offset = (int)(order+1)/2 * (order%2 ? 1 : -1);
     int64_t start = clock + offset*band - band/2;
     int64_t end = start+band;
-    if (start < clock-s->rate) start = clock-s->rate;
-    if (end > clock+s->rate+1) end = clock+s->rate+1;
+    if (start < clock-span) start = clock-span;
+    if (end > clock+span+1) end = clock+span+1;
     int64_t best = -1;
     float peak = 0, runner = 0;
     for (int64_t j = start; j < end; ++j) {
@@ -304,12 +305,12 @@ static int64_t findAttack(const EACSync *s, int64_t clock, const float *l,
     return peak >= threshold && peak-runner > .01f ? best : -1;
 }
 
-// Validate six disjoint windows at the proposed offset. Compare both
-// short differences and require a clear advantage over nearby offsets.
+// Validate 32 consecutive windows at the proposed offset. This is about
+// 0.68 s of attack evidence, long enough to reject short repeated phrases.
 // Estimate the level on the original stereo audio, not the filtered signal.
 static int64_t verifyAttacks(EACSync *s, int64_t clock, const float *l,
                              const float *r, unsigned n) {
-    enum { Window = 1024, Required = 6 };
+    enum { Window = 1024, Required = 32 };
     EACTransientMatch *m = &s->mix;
     int64_t at = m->next;
     if (!m->count && !m->windows)

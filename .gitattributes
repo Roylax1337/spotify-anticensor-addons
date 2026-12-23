@@ -1,5 +1,5 @@
 # The Windows installer verifies these files byte for byte.
 tools/install.ps1 text eol=lf
 extensions/AntiCensor.js text eol=lf
-# Keep CRLF in the Git blob itself for direct downloads from GitHub.
-install.bat -text whitespace=cr-at-eol
+tools/native-playback.js text eol=lf
+tools/playback.js text eol=lf
