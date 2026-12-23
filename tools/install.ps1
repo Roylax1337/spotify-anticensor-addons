@@ -60,7 +60,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битна�
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 # Получаем готовую сборку. Проверяем её до изменений Spotify и Spicetify.
-Say 'Проверяю AntiCensor 2.2.2…'
+Say 'Проверяю AntiCensor 2.2.3…'
 $bundle = Join-Path $PSScriptRoot '..\extensions\AntiCensor.js'
 $download = $null
 if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
