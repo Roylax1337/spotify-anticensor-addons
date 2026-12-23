@@ -81,7 +81,19 @@ jobs:
           $syncExpected = $Matches[1]
           $syncActual = (Get-FileHash 'native/windows/AntiCensorSync.exe' -Algorithm SHA256).Hash
           if ($syncActual -ne $syncExpected) { throw 'Native renderer hash mismatch' }
-          if ($bat -notmatch 'spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'BAT commit pin missing' }
+          if ($installerCommit -notmatch '^[a-f0-9]{40}
+          $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
+          foreach ($name in 'Get-StoreSpotify','Backup-StoreSpotify','Restore-StorePreferences','Find-Spotify','Get-CurrentSessionSpotifyProcesses','Stop-Spotify') {
+            if (@($functions | Where-Object Name -eq $name).Count -ne 1) { throw "Missing or duplicate function: $name" }
+          }
+          if ($installer -notmatch '\.CloseMainWindow\(\)') { throw 'Graceful Spotify close request is missing' }
+          if ($installer -notmatch 'Stop-Process -Id \$p\.Id -Force') { throw 'Forced shutdown fallback is missing' }
+          if ($installer -notmatch 'AddSeconds\(10\)') { throw 'Spotify graceful shutdown timeout is missing' }
+          $stopCalls = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Spotify'}, $true)
+          if ($stopCalls.Count -lt 4) { throw 'Spotify shutdown is not checked at migration and install stages' }
+          if ($installer -notmatch 'Stop-Spotify\s+# ---') { throw 'Spotify is not closed before installer file changes' }
+          Write-Host 'Syntax, hashes, PowerShell-only documentation and Spotify shutdown behavior validated. No applications installed or removed.'
+) { throw 'Invalid PowerShell installer commit pin' }
           $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
           foreach ($name in 'Get-StoreSpotify','Backup-StoreSpotify','Restore-StorePreferences','Find-Spotify','Get-CurrentSessionSpotifyProcesses','Stop-Spotify') {
             if (@($functions | Where-Object Name -eq $name).Count -ne 1) { throw "Missing or duplicate function: $name" }
