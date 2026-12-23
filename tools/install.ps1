@@ -17,8 +17,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$extensionCommit = 'b15c5d3d6a4b3e211b0dc5df39cf1f048378c669'
-$extensionHash = '7DCBA74104499463A52CBAA5464C615DC07B4F688EC493710911FDEDAF224F82'
+$extensionCommit = 'b5cd9019f9e7306ad7643f55925ad52add4f9911'
+$extensionHash = '9C2889C105B90F0F9890A1B8BB6D318C9CF5E7EC89ABE8C150AB73040ABEB42F'
 $extensionUrl = "https://raw.githubusercontent.com/$Repo/$extensionCommit/extensions/AntiCensor.js"
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
