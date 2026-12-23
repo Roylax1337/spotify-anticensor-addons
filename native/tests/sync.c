@@ -47,7 +47,7 @@ static void checkTransientSync(void) {
                 s.transients = true;
                 int shift = sign*(int)(rate*95/100);
                 s.cursor += shift;
-                for (unsigned i = 0; i < rate; i += n) {
+                for (unsigned i = 0; i < 2*rate; i += n) {
                     mixBuffer(base+i, n);
                     float a = left[0], b = right[n-1];
                     if (EACReplace(&s, left, right, n)) {
@@ -373,6 +373,8 @@ int main(void) {
         pcm[i] = (int16_t)(seed >> 16);
     }
     checkTransientSync();
+    checkTransientLongOffset();
+    checkTransientRepeatedExcerpt();
     checkFalseStarts();
     checkLevels();
     checkResume();
