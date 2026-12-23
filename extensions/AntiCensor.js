@@ -1567,7 +1567,7 @@ function acCancelRetry() {
 }
 function acScheduleRetry(code,url,id) {
   const max=acRetryLimits[code];
-  if (!max || !url || !acAutomatic || !acSignal) { acCancelRetry(); return; }
+  if (!max || !url || !acSignal) { acCancelRetry(); return; }
   const key=id+"|"+url;
   if (acRetryKey!==key) {
     acCancelRetry();
@@ -1589,7 +1589,7 @@ function acScheduleRetry(code,url,id) {
   paintSwap();
   function run() {
     if (token!==acRetryToken) return;
-    if (v()!==id || !acAutomatic || !acSignal || isNoSwap(id) || swapUrl()!==url) {
+    if (v()!==id || !acSignal || isNoSwap(id) || swapUrl()!==url) {
       acCancelRetry();
       return;
     }
