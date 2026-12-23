@@ -274,6 +274,7 @@ function acStartSignal(url,id) {
     }
     if (status==="live" && muted) {
       if (acState!=="Подмена") {
+        acCancelRetry();
         cancelWatch();
         acState="Подмена";
         document.body.classList.add("anticensor-replaced");
