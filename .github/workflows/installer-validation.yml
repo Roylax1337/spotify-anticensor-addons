@@ -6,6 +6,7 @@ on:
       - 'tools/native-playback.js'
       - 'tools/playback.js'
       - 'tools/test-retry.cjs'
+      - 'native/**'
       - '.gitattributes'
       - 'tools/refresh.ps1'
       - 'extensions/AntiCensor.js'
@@ -15,6 +16,17 @@ on:
 permissions:
   contents: read
 jobs:
+  sync-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run native synchronizer tests
+        run: |
+          cc -std=c11 -O2 native/EACSync.c native/tests/sync.c -lm -o /tmp/eac-sync-tests
+          /tmp/eac-sync-tests
+          cc -std=c11 -O2 -c native/EACSync.c -o /tmp/eac-sync.o
+          c++ -std=c++17 -O2 native/StereoStream.cpp native/tests/stream.cpp /tmp/eac-sync.o -lm -o /tmp/eac-stream-tests
+          /tmp/eac-stream-tests
   validate:
     runs-on: windows-latest
     steps:
