@@ -8,7 +8,10 @@ on:
       - 'native/EACSync.h'
       - 'native/StereoStream.cpp'
       - 'native/StereoStream.h'
-      - 'native/windows/**'
+      - 'native/windows/main.cpp'
+      - 'native/windows/Engine.cpp'
+      - 'native/windows/tracks.cpp'
+      - 'native/windows/build.sh'
   workflow_dispatch:
 permissions:
   contents: write
