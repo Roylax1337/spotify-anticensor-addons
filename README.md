@@ -1,8 +1,8 @@
-# AntiCensor Add-ons для Spotify
+# AntiCensor Add-ons — Spotify Desktop
 
 **AntiCensor 2.2.1 для Windows 11 x64** · [Установщик](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) · [Как работает сверка](native/README.md)
 
-Установка в один запуск. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
+AntiCensor Add-ons — проект Roylax1337 для Spotify Desktop: каталог замен, отметки E и синхронизация воспроизведения. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
 
 В режиме **Синхронизация по звуку** используется алгоритм EACSync из [EeveeAntiCensor для iOS](https://github.com/Roylax1337/EeveeAntiCensor). Сначала звучит Spotify. Когда модуль находит совпадающий фрагмент, расширение приглушает оригинал и модуль выводит замену на то же устройство через WASAPI. После перемотки совпадение проверяется заново. При отсутствии совпадения звучит Spotify.
 
@@ -92,6 +92,8 @@
 
 **Для сверки по звуку** скачайте [install.bat](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) и запустите двойным щелчком. Установщик проверит контрольные суммы, при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
 
+**Spotify из Microsoft Store:** если обычный Desktop-клиент не найден, установщик предложит миграцию. Перед удалением пакета текущего пользователя он проверяет подпись официального установщика и создаёт проверяемую локальную резервную копию в `%LOCALAPPDATA%\AntiCensor\Backups`. При сбое тихой установки предусмотрен графический установщик. Повторный вход и скачивание офлайн-треков могут понадобиться; автоматический откат Store не предусмотрен. Подробнее — [INSTALL.md](INSTALL.md).
+
 **Режим совместимости** доступен отдельно через [AntiCensor.js](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/extensions/AntiCensor.js) в Windows и macOS. При ручной установке одного JS доступна только синхронизация по таймеру плеера. Для этого режима сохраняется ручная поправка ±5 секунд с шагом 50 мс.
 
 Устанавливайте только одну копию AntiCensor. Если раньше ставили расширения через Marketplace, удалите старые копии перед установкой этой версии. [Подробности и откат](INSTALL.md).
@@ -142,13 +144,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 После публикации сборки в main укажите полный хеш её коммита и SHA-256 файлов `extensions/AntiCensor.js` и `native/windows/AntiCensorSync.exe` в `tools/install.ps1`. Закоммитьте `tools/install.ps1`. В `install.bat` укажите этот коммит в `URL` и SHA-256 скрипта в `EXPECTED_SHA256`. Сохраняйте JS и PS1 с окончаниями строк LF, а `install.bat` в ASCII с окончаниями CRLF.
 
-## Если форкаете
+## Разработка и сопровождение
 
-- Замените `Roylax1337/spotify-anticensor-addons` в `install.bat`, `tools/install.ps1` и в `git clone` из [INSTALL.md](INSTALL.md).
 - Автообновление клиентского индекса использует адреса источников в `tools/index-updater.js`.
 - Новые базы — в `tools/rebuild.ps1` (функция `LoadUrls` и блок разбора README) и в «Источники».
-- Своё имя в `LICENSE` и разделе «Авторство».
-- Карточки Marketplace — в отдельном служебном репозитории: поиск GitHub не показывает форки, поэтому в Marketplace попадает только он, а ссылки на файлы ведут сюда.
 
 ## Проблемы
 
@@ -156,7 +155,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Источники
 
-- [vvertax/AntiCensor](https://github.com/vvertax/AntiCensor) — апстрим, форком которого является этот репозиторий: базовое расширение и формат базы.
+- [vvertax/AntiCensor](https://github.com/vvertax/AntiCensor) — исходное расширение и формат базы, на которых основан проект.
 - [S4YN3X/F_ckCensor](https://github.com/S4YN3X/F_ckCensor) — родственный проект для Яндекс Музыки с той же идеей.
 - [fcensor-data/FkCensorData](https://github.com/fcensor-data/FkCensorData) и хранилища `FkCensorData_01…18` — база замен.
 - [Hazzz895/FckCensorData](https://github.com/Hazzz895/FckCensorData) — вторая база замен.
@@ -167,15 +166,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Авторство
 
-Автор исходного проекта для ПК — **Kochan29k** ([Telegram](https://t.me/Kochan29k)): идея, требования, приёмка, публикация.
+Текущий репозиторий поддерживает [Roylax1337](https://github.com/Roylax1337). Автор исходного проекта для ПК — **Kochan29k** ([Telegram](https://t.me/Kochan29k)): идея, требования, приёмка, публикация.
 
 Соавторы:
 
 - **DeepSeek V4.1 Flash 1017** (OpenCode) — код аддонов, сборка индекса, отладка в живом клиенте, тексты;
 - [**Roylax1337**](https://github.com/Roylax1337) — автор и разработчик отдельной нативной iOS-реализации [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor), использующей каталог этого проекта;
 - авторы баз [fcensor-data](https://github.com/fcensor-data) и [Hazzz895](https://github.com/Hazzz895) — данные замен, без них индекс пустой;
-- [vvertax](https://github.com/vvertax) — исходное расширение AntiCensor, с которого сделан форк.
+- [vvertax](https://github.com/vvertax) — автор исходного расширения AntiCensor.
 
-Коммиты помечены трейлером `Co-authored-by: DeepSeek V4.1 Flash 1017 (OpenCode)`.
+В истории исходного проекта использовался трейлер `Co-authored-by: DeepSeek V4.1 Flash 1017 (OpenCode)`.
 
-Связь: [@Kochan29k](https://t.me/Kochan29k), баги — в [issues](https://github.com/Roylax1337/spotify-anticensor-addons/issues).
+Поддержка текущего проекта и баги — в [issues](https://github.com/Roylax1337/spotify-anticensor-addons/issues).

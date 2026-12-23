@@ -1,0 +1,34 @@
+name: Installer validation
+on:
+  pull_request:
+    paths:
+      - 'tools/install.ps1'
+      - 'install.bat'
+      - '.github/workflows/installer-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse installer and verify BAT pin
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'tools/install.ps1').Path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { $errors | Format-List; throw 'PowerShell parse failed' }
+          $bat = Get-Content -Raw 'install.bat'
+          if ($bat -notmatch 'EXPECTED_SHA256=([A-Fa-f0-9]{64})') { throw 'BAT hash missing' }
+          $expected = $Matches[1]
+          $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw 'BAT hash mismatch' }
+          if ($bat -notmatch 'spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'BAT commit pin missing' }
+          $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
+          foreach ($name in 'Get-StoreSpotify','Backup-StoreSpotify','Restore-StorePreferences','Find-Spotify') {
+            if (@($functions | Where-Object Name -eq $name).Count -ne 1) { throw "Missing or duplicate function: $name" }
+          }
+          Write-Host 'Syntax, installer hash and structure validated. No applications installed or removed.'
