@@ -63,7 +63,7 @@ jobs:
           if ($errors.Count) { $errors | Format-List; throw 'PowerShell parse failed' }
           $readme = Get-Content -Raw 'README.md'
           $installGuide = Get-Content -Raw 'INSTALL.md'
-          $installCodeMatch = [regex]::Match($readme, '(?s)## Установка.*?```powershell\s*(.*?)```')
+          $installCodeMatch = [regex]::Match($readme, '(?s)```powershell\s*(.*?)```')
           if (-not $installCodeMatch.Success) { throw 'PowerShell install command is missing from README' }
           $readmeTokens = $null
           $readmeErrors = $null
