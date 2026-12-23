@@ -36,6 +36,12 @@ jobs:
           sha256sum .tmp/win64/AntiCensorSync.exe
       - name: Commit rebuilt renderer to the same branch
         run: |
+          git fetch origin "$GITHUB_REF_NAME"
+          if ! git diff --quiet "$GITHUB_SHA" "origin/$GITHUB_REF_NAME" -- native/EACSync.c native/EACSync.h native/StereoStream.cpp native/StereoStream.h native/windows/main.cpp native/windows/Engine.cpp native/windows/tracks.cpp native/windows/build.sh; then
+            echo "Native sources changed during this build; refusing to publish a stale renderer."
+            exit 1
+          fi
+          git checkout -B "$GITHUB_REF_NAME" "origin/$GITHUB_REF_NAME"
           cp .tmp/win64/AntiCensorSync.exe native/windows/AntiCensorSync.exe
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
