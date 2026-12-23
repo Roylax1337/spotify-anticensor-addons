@@ -469,10 +469,11 @@ function acOpenPlayer() {
     mark.dataset.live=String(state==="Подмена");
     issue.hidden=!acIssue || !available || excluded;
     if (!issue.hidden) {
-      const hint=acIssue==="offline" ? "Запусти AntiCensorSync или переустанови мод." :
+      const hint=acRetryTimer ? "Играет оригинал Spotify. AntiCensor автоматически повторит попытку; проверь устройство вывода и громкость." :
+        acIssue==="offline" ? "Запусти AntiCensorSync или переустанови мод." :
         ["no-session","no-samples","silent","capture-error","muted"].includes(acIssue)
         ? "Проверь громкость Spotify и выбери основной выход Windows на этом ПК."
-        : acRetryTimer ? "Играет оригинал Spotify. AntiCensor автоматически повторит попытку; проверь устройство вывода и громкость." : "Играет оригинал Spotify. Можно повторить попытку или вручную подобрать сдвиг.";
+        : "Играет оригинал Spotify. Можно повторить попытку или вручную подобрать сдвиг.";
       if (el(".ac-issue span").textContent!==hint) el(".ac-issue span").textContent=hint;
     }
     status.dataset.live=String(state==="Подмена");
