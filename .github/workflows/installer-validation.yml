@@ -10,7 +10,8 @@ on:
       - '.gitattributes'
       - 'tools/refresh.ps1'
       - 'extensions/AntiCensor.js'
-      - 'install.bat'
+      - 'README.md'
+      - 'INSTALL.md'
       - '.github/workflows/installer-validation.yml'
   workflow_dispatch:
 permissions:
@@ -52,7 +53,7 @@ jobs:
         run: |
           node --check extensions/AntiCensor.js
           node tools/test-retry.cjs
-      - name: Parse installer and verify BAT pin
+      - name: Parse installer and verify PowerShell README pin
         shell: powershell
         run: |
           $tokens = $null
@@ -60,11 +61,17 @@ jobs:
           $ast = [System.Management.Automation.Language.Parser]::ParseFile(
             (Resolve-Path 'tools/install.ps1').Path, [ref]$tokens, [ref]$errors)
           if ($errors.Count) { $errors | Format-List; throw 'PowerShell parse failed' }
-          $bat = Get-Content -Raw 'install.bat'
-          if ($bat -notmatch 'EXPECTED_SHA256=([A-Fa-f0-9]{64})') { throw 'BAT hash missing' }
+          $readme = Get-Content -Raw 'README.md'
+          $installGuide = Get-Content -Raw 'INSTALL.md'
+          if (Test-Path 'install.bat') { throw 'Legacy batch installer must be removed' }
+          if ($readme -match 'install\.bat' -or $installGuide -match 'install\.bat') { throw 'Documentation must not instruct users to use a batch installer' }
+          if ($readme -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'PowerShell installer commit pin missing from README' }
+          $installerCommit = $Matches[1]
+          if ($readme -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'PowerShell installer SHA-256 missing from README' }
           $expected = $Matches[1]
+          if ($readme -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath @installerArgs') { throw 'README does not invoke the installer through PowerShell' }
           $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
-          if ($actual -ne $expected) { throw 'BAT hash mismatch' }
+          if ($actual -ne $expected) { throw 'README installer SHA-256 does not match tools/install.ps1' }
           $installer = Get-Content -Raw 'tools/install.ps1'
           if ($installer -notmatch '\$extensionHash = ''([A-Fa-f0-9]{64})''') { throw 'Extension hash missing' }
           $extensionExpected = $Matches[1]
@@ -85,4 +92,4 @@ jobs:
           $stopCalls = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Spotify'}, $true)
           if ($stopCalls.Count -lt 4) { throw 'Spotify shutdown is not checked at migration and install stages' }
           if ($installer -notmatch 'Stop-Spotify\s+# ---') { throw 'Spotify is not closed before installer file changes' }
-          Write-Host 'Syntax, hashes and Spotify shutdown behavior validated. No applications installed or removed.'
+          Write-Host 'Syntax, hashes, PowerShell-only documentation and Spotify shutdown behavior validated. No applications installed or removed.'
