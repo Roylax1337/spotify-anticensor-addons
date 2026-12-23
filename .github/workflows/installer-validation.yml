@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/install.ps1'
+      - 'run.ps1'
       - 'tools/native-playback.js'
       - 'tools/playback.js'
       - 'tools/test-retry.cjs'
@@ -69,16 +70,24 @@ jobs:
           $readmeErrors = $null
           [System.Management.Automation.Language.Parser]::ParseInput($installCodeMatch.Groups[1].Value, [ref]$readmeTokens, [ref]$readmeErrors) | Out-Null
           if ($readmeErrors.Count) { $readmeErrors | Format-List; throw 'README PowerShell command parse failed' }
+          if ($installCodeMatch.Groups[1].Value -notmatch '^\s*irm https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/run\.ps1 \| iex\s*$') { throw 'README short PowerShell command is missing or not commit-pinned' }
+          $bootstrapCommit = $Matches[1]
+          if ($bootstrapCommit -notmatch '^[a-f0-9]{40}$') { throw 'Invalid bootstrap commit pin' }
           if (Test-Path 'install.bat') { throw 'Legacy batch installer must be removed' }
           if ($readme -match 'install\.bat' -or $installGuide -match 'install\.bat') { throw 'Documentation must not instruct users to use a batch installer' }
-          if ($readme -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'PowerShell installer commit pin missing from README' }
+          $bootstrapTokens = $null
+          $bootstrapErrors = $null
+          $bootstrapAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'run.ps1').Path, [ref]$bootstrapTokens, [ref]$bootstrapErrors)
+          if ($bootstrapErrors.Count) { $bootstrapErrors | Format-List; throw 'PowerShell bootstrap parse failed' }
+          $bootstrap = Get-Content -Raw 'run.ps1'
+          if ($bootstrap -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'Pinned installer commit missing from bootstrap' }
           $installerCommit = $Matches[1]
-          if ($installerCommit -notmatch '^[a-f0-9]{40}$') { throw 'Invalid PowerShell installer commit pin' }
-          if ($readme -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'PowerShell installer SHA-256 missing from README' }
+          if ($bootstrap -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'Installer SHA-256 missing from bootstrap' }
           $expected = $Matches[1]
-          if ($readme -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath @installerArgs') { throw 'README does not invoke the installer through PowerShell' }
+          if ($bootstrap -notmatch 'Get-FileHash -LiteralPath \$installerPath -Algorithm SHA256') { throw 'Bootstrap hash verification missing' }
+          if ($bootstrap -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath') { throw 'Bootstrap does not invoke installer through PowerShell' }
           $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
-          if ($actual -ne $expected) { throw 'README installer SHA-256 does not match tools/install.ps1' }
+          if ($actual -ne $expected) { throw 'Bootstrap installer SHA-256 does not match tools/install.ps1' }
           $installer = Get-Content -Raw 'tools/install.ps1'
           if ($installer -notmatch '\$extensionHash = ''([A-Fa-f0-9]{64})''') { throw 'Extension hash missing' }
           $extensionExpected = $Matches[1]
@@ -98,4 +107,4 @@ jobs:
           $stopCalls = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Spotify'}, $true)
           if ($stopCalls.Count -lt 4) { throw 'Spotify shutdown is not checked at migration and install stages' }
           if ($installer -notmatch 'Stop-Spotify\s+# ---') { throw 'Spotify is not closed before installer file changes' }
-          Write-Host 'Syntax, hashes, PowerShell-only documentation and Spotify shutdown behavior validated. No applications installed or removed.'
+          Write-Host 'Syntax, hashes, short PowerShell bootstrap, PowerShell-only documentation and Spotify shutdown behavior validated. No applications installed or removed.'
