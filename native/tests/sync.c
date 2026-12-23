@@ -79,6 +79,69 @@ static void checkTransientSync(void) {
     }
 }
 
+// The Kaifograd pair can be several seconds away from the Spotify clock.
+// The alternate matcher must search the same eight-second recovery range as
+// the indexed path, while keeping the original buffer untouched until lock.
+static void checkTransientLongOffset(void) {
+    const unsigned sizes[] = {480, 1024, 4096};
+    EACIndex(pcm, Frames, marks);
+    for (unsigned rate = 44100; rate <= 48000; rate += 3900) {
+        const unsigned base = 10*rate;
+        for (unsigned k = 0; k < sizeof sizes / sizeof *sizes; ++k) {
+            unsigned n = sizes[k];
+            for (int sign = -1; sign <= 1; sign += 2) {
+                int shift = sign*(int)(6*rate);
+                EACSync s = {.pcm=pcm, .marks=marks, .length=Frames,
+                             .cursor=base+shift, .rate=rate, .transients=true};
+                bool locked = false;
+                for (unsigned i = 0; i < 4*rate; i += n) {
+                    mixBuffer(base+i, n);
+                    float a = left[0], b = right[n-1];
+                    if (EACReplace(&s, left, right, n)) {
+                        assert(s.hits == 4 && s.cursor == base+i+n);
+                        assert(fabsf(left[0]-pcm[2*(base+i)]*s.gain/32768.f)<1e-5f);
+                        locked = true;
+                        break;
+                    }
+                    assert(left[0] == a && right[n-1] == b);
+                    assert(s.cursor == (int64_t)base+i+n+shift);
+                }
+                assert(locked);
+            }
+        }
+    }
+}
+
+// A repeated half-second phrase can look convincing at the wrong offset.
+// It must be rejected before the matcher commits the output cursor.
+static void checkTransientRepeatedExcerpt(void) {
+    const unsigned n = 480;
+    int16_t backup[48000];
+    for (unsigned rate = 44100; rate <= 48000; rate += 3900) {
+        const unsigned base = 2*rate, decoy = base+rate/2, span = rate/2;
+        memcpy(backup, pcm+2*decoy, 2*span*sizeof(*pcm));
+        memcpy(pcm+2*decoy, pcm+2*base, 2*span*sizeof(*pcm));
+        EACIndex(pcm, Frames, marks);
+        EACSync s = {.pcm=pcm, .marks=marks, .length=Frames,
+                     .cursor=base+45*rate/100, .rate=rate, .transients=true};
+        bool locked = false;
+        for (unsigned i = 0; i < 3*rate; i += n) {
+            mixBuffer(base+i, n);
+            float a = left[0], b = right[n-1];
+            if (EACReplace(&s, left, right, n)) {
+                assert(s.hits == 4 && s.cursor == base+i+n);
+                assert(fabsf(left[0]-pcm[2*(base+i)]*s.gain/32768.f)<1e-5f);
+                locked = true;
+                break;
+            }
+            assert(left[0] == a && right[n-1] == b);
+        }
+        assert(locked);
+        memcpy(pcm+2*decoy, backup, 2*span*sizeof(*pcm));
+        EACIndex(pcm, Frames, marks);
+    }
+}
+
 // Isolated matching sounds from later in the recording must not add up
 // to a permanent clock jump. The actual matching stream starts at block 4.
 static void checkFalseStarts(void) {
