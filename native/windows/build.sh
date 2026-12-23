@@ -1,5 +1,6 @@
 #!/bin/sh
 # Cross-build a standalone x64 executable with Zig 0.14.1 from the repo root.
+# The generated binary is committed by build-windows-native.yml.
 set -eu
 mkdir -p .tmp/win64
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -c native/EACSync.c -o .tmp/win64/eac.obj
