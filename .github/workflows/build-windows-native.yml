@@ -1,0 +1,48 @@
+name: Build AntiCensorSync
+on:
+  push:
+    branches:
+      - fix/automatic-replacement-retry
+    paths:
+      - 'native/EACSync.c'
+      - 'native/EACSync.h'
+      - 'native/StereoStream.cpp'
+      - 'native/StereoStream.h'
+      - 'native/windows/**'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: anticensor-sync-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Install pinned Zig toolchain
+        run: |
+          curl -fsSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zig-x86_64-linux-0.14.1/zig" version
+      - name: Cross-compile Windows x64 renderer
+        run: |
+          sh native/windows/build.sh
+          test -s .tmp/win64/AntiCensorSync.exe
+          file .tmp/win64/AntiCensorSync.exe
+          sha256sum .tmp/win64/AntiCensorSync.exe
+      - name: Commit rebuilt renderer to the same branch
+        run: |
+          cp .tmp/win64/AntiCensorSync.exe native/windows/AntiCensorSync.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add native/windows/AntiCensorSync.exe
+          if git diff --cached --quiet; then
+            echo "Renderer is already up to date."
+            exit 0
+          fi
+          git commit -m "Build AntiCensorSync.exe for Windows x64"
+          git push origin "HEAD:\${GITHUB_REF_NAME}"
