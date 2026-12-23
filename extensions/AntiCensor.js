@@ -523,6 +523,8 @@ function paintSyncPill(){
   else if(state==="Синхронизация"){text="Синхронизация";color="#6cb6ff"}
   else if(state==="Загрузка"){text="Загрузка замены";color="#6cb6ff"}
   else if(state==="Переключение"){text="Переключение";color="#6cb6ff"}
+  else if(state==="Смена аудиовыхода"){text="Смена выхода";color="#f0b45a"}
+  else if(state==="Замена недоступна"){text="Нет замены";color="#b3b3b3"}
   else if(/^Повтор/.test(state)){
     var retry=state.match(/через\s+(\d+)\s+с/);
     text=retry?"Повтор через "+retry[1]+" с":"Повтор";
