@@ -3,6 +3,7 @@
 # The generated binary is committed by build-windows-native.yml.
 # Build jobs install the exact Zig version through mlugg/setup-zig.
 # This branch build is intentionally rerunnable.
+# Build source snapshot: final retry and player-status update.
 set -eu
 mkdir -p .tmp/win64
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -c native/EACSync.c -o .tmp/win64/eac.obj
