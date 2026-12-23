@@ -855,7 +855,7 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="2.2.2";' + "`n" + $js
+$js = 'window.__AC_VERSION="2.2.3";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))
