@@ -63,6 +63,12 @@ jobs:
           if ($errors.Count) { $errors | Format-List; throw 'PowerShell parse failed' }
           $readme = Get-Content -Raw 'README.md'
           $installGuide = Get-Content -Raw 'INSTALL.md'
+          $installCodeMatch = [regex]::Match($readme, '(?s)## Установка.*?```powershell\s*(.*?)```')
+          if (-not $installCodeMatch.Success) { throw 'PowerShell install command is missing from README' }
+          $readmeTokens = $null
+          $readmeErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseInput($installCodeMatch.Groups[1].Value, [ref]$readmeTokens, [ref]$readmeErrors) | Out-Null
+          if ($readmeErrors.Count) { $readmeErrors | Format-List; throw 'README PowerShell command parse failed' }
           if (Test-Path 'install.bat') { throw 'Legacy batch installer must be removed' }
           if ($readme -match 'install\.bat' -or $installGuide -match 'install\.bat') { throw 'Documentation must not instruct users to use a batch installer' }
           if ($readme -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'PowerShell installer commit pin missing from README' }
