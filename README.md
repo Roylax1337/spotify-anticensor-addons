@@ -1,8 +1,8 @@
 # AntiCensor Add-ons — Spotify Desktop
 
-**AntiCensor 2.2.3 для Windows 11 x64** · [Установщик](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) · [Как работает сверка](native/README.md)
+**AntiCensor 2.2.3 для Windows 11 x64** · [Установка через PowerShell](#установка) · [Как работает сверка](native/README.md)
 
-AntiCensor Add-ons — проект для Spotify Desktop: каталог замен, отметки E и синхронизация воспроизведения. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
+AntiCensor Add-ons — проект для Spotify Desktop: каталог замен, отметки E и синхронизация воспроизведения. PowerShell-установщик устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
 
 В режиме **Синхронизация по звуку** используется алгоритм EACSync из [EeveeAntiCensor для iOS](https://github.com/Roylax1337/EeveeAntiCensor). Сначала звучит Spotify. Когда модуль находит совпадающий фрагмент, расширение приглушает оригинал и модуль выводит замену на то же устройство через WASAPI. После перемотки совпадение проверяется заново. При отсутствии совпадения звучит Spotify.
 
@@ -33,7 +33,6 @@ AntiCensor Add-ons — проект для Spotify Desktop: каталог за�
 | `tools/rebuild.ps1` | Сборка индекса из баз-источников в `data/merged.json` и `data/index.json` |
 | `tools/refresh.ps1` | Пересборка индекса, патч AntiCensor, установка в Spicetify |
 | `tools/install.ps1` | Установщик: Spotify, Spicetify, расширения, конфиг |
-| `install.bat` | Обёртка установщика для запуска в один клик |
 | `tools/spotify-api-checkup/` | Необязательный исследовательский скрипт Spotify Web API: собирает кандидатов и очередь для ручной проверки; сам не меняет рабочие связи |
 
 Для установки используется одно расширение `AntiCensor.js`. Файлы `AntiCensorBadges.js` и `AntiCensorVolume.js` — исходники компонентов; отдельно подключать их не нужно.
@@ -90,7 +89,31 @@ AntiCensor Add-ons — проект для Spotify Desktop: каталог за�
 
 ## Установка
 
-**Для сверки по звуку** скачайте [install.bat](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) и запустите двойным щелчком. Установщик проверит контрольные суммы, при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
+**Для сверки по звуку** откройте PowerShell и выполните команду ниже. Она скачивает установщик из закреплённого commit, проверяет его SHA-256 и только после успешной проверки запускает. Установщик при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
+
+```powershell
+$installerUrl = 'https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/9c7cbc63a6e837b99af6b7090a30301e17881899/tools/install.ps1'
+$installerSha256 = '5425ACCC90E3884F7FCDB9CEB4CC17B706C19DE17231AF95217980D13DAE73CC'
+$installerPath = Join-Path $env:TEMP 'AntiCensor-install.ps1'
+$installerArgs = @() # Для явного согласия на миграцию Store укажите @('-MigrateStore')
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath
+    $actualSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
+    if ($actualSha256 -ne $installerSha256) {
+        throw 'SHA-256 установщика не совпадает. Запуск отменён.'
+    }
+
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath @installerArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Установщик завершился с кодом $LASTEXITCODE."
+    }
+}
+finally {
+    Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+}
+```
 
 **Spotify из Microsoft Store:** если обычный Desktop-клиент не найден, установщик предложит миграцию. Перед удалением пакета текущего пользователя он проверяет подпись официального установщика и создаёт проверяемую локальную резервную копию в `%LOCALAPPDATA%\AntiCensor\Backups`. При сбое тихой установки предусмотрен графический установщик. Повторный вход и скачивание офлайн-треков могут понадобиться; автоматический откат Store не предусмотрен. Подробнее — [INSTALL.md](INSTALL.md).
 
@@ -142,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Обновление установщика
 
-После публикации сборки в main укажите полный хеш её коммита и SHA-256 файлов `extensions/AntiCensor.js` и `native/windows/AntiCensorSync.exe` в `tools/install.ps1`. Закоммитьте `tools/install.ps1`. В `install.bat` укажите этот коммит в `URL` и SHA-256 скрипта в `EXPECTED_SHA256`. Сохраняйте JS и PS1 с окончаниями строк LF, а `install.bat` в ASCII с окончаниями CRLF.
+После публикации сборки в main укажите полный хеш её коммита и SHA-256 файлов `extensions/AntiCensor.js` и `native/windows/AntiCensorSync.exe` в `tools/install.ps1`. Закоммитьте скрипт, затем обновите в этом README неизменяемый URL на commit с `tools/install.ps1` и ожидаемый SHA-256 самого скрипта. Проверка установщика в CI сверяет оба значения. Сохраняйте JS и PS1 с окончаниями строк LF.
 
 ## Разработка и сопровождение
 
