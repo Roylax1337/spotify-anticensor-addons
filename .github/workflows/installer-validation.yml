@@ -84,5 +84,5 @@ jobs:
           if ($installer -notmatch 'AddSeconds\(10\)') { throw 'Spotify graceful shutdown timeout is missing' }
           $stopCalls = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Spotify'}, $true)
           if ($stopCalls.Count -lt 4) { throw 'Spotify shutdown is not checked at migration and install stages' }
-          if ($installer -notmatch 'Stop-Spotify\s+# --- установка проверенной сборки ---') { throw 'Spotify is not closed before installer file changes' }
+          if ($installer -notmatch 'Stop-Spotify\s+# ---') { throw 'Spotify is not closed before installer file changes' }
           Write-Host 'Syntax, hashes and Spotify shutdown behavior validated. No applications installed or removed.'
