@@ -21,6 +21,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Rebuild extension from source files
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/refresh.ps1 -NoInstall -UseExistingIndex
+          if ($LASTEXITCODE -ne 0) { throw 'refresh.ps1 failed' }
+          git diff --exit-code -- extensions/AntiCensor.js
       - name: Validate generated extension and retry behavior
         shell: pwsh
         run: |
