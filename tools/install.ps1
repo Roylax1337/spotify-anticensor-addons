@@ -1,5 +1,5 @@
 ﻿# Установщик AntiCensor Add-ons: Spotify, Spicetify, расширения и индекс.
-# Обычно запускается из install.bat, от текущего пользователя.
+# Запускается напрямую из PowerShell от текущего пользователя.
 # Параметры: -MigrateStore -SkipSpotify -SkipSpicetify -NoLaunch -NoApply -NoPause
 param(
   [switch]$SkipSpotify,
@@ -69,7 +69,7 @@ if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
   Invoke-WebRequest $extensionUrl -OutFile $bundle -UseBasicParsing
 }
 if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $extensionHash) {
-  Die 'Контрольная сумма AntiCensor.js не совпадает. Скачайте актуальный install.bat отдельно.'
+  Die 'Контрольная сумма AntiCensor.js не совпадает. Повторите запуск PowerShell-команды из README.md, чтобы получить актуальную проверенную сборку.'
 }
 
 $syncHash = 'D78044E682C92FC533DBC3E6FAF3634AF63F9B501ACDDE96C7DE861B0FA4F513'
