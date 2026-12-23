@@ -2,7 +2,7 @@
 
 **AntiCensor 2.2.1 для Windows 11 x64** · [Установщик](https://github.com/Roylax1337/spotify-anticensor-addons/raw/main/install.bat) · [Как работает сверка](native/README.md)
 
-AntiCensor Add-ons — проект Roylax1337 для Spotify Desktop: каталог замен, отметки E и синхронизация воспроизведения. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
+AntiCensor Add-ons — проект для Spotify Desktop: каталог замен, отметки E и синхронизация воспроизведения. `install.bat` устанавливает расширение Spicetify и модуль AntiCensor Sync. Драйверы и виртуальный аудиовыход не нужны. Модуль запускается при входе в Windows. Это предварительная сборка, воспроизведение в Spotify Desktop на Windows ещё не проверено.
 
 В режиме **Синхронизация по звуку** используется алгоритм EACSync из [EeveeAntiCensor для iOS](https://github.com/Roylax1337/EeveeAntiCensor). Сначала звучит Spotify. Когда модуль находит совпадающий фрагмент, расширение приглушает оригинал и модуль выводит замену на то же устройство через WASAPI. После перемотки совпадение проверяется заново. При отсутствии совпадения звучит Spotify.
 
