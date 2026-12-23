@@ -452,5 +452,5 @@ int main(void) {
     s = (EACSync){.pcm=pcm, .length=Frames, .rate=48000, .warmStart=true};
     fill(0);
     assert(!EACReplace(&s, left, right, N));
-    puts("First-frame resumes, playback levels, mix differences, repeated beats, false starts, 96 interrupted sweeps, 256 seek cases, 49 local offsets, warm starts, ambiguity, silence and end checks passed");
+    puts("First-frame resumes, Kaifograd long-offset search, repeated-phrase rejection, playback levels, false starts, seek cases, warm starts, ambiguity, silence and end checks passed");
 }
