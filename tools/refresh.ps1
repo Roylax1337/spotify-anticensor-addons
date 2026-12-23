@@ -771,7 +771,7 @@ $js = Rep $js 'document.getElementById("ac-vol")&&document.getElementById("ac-vo
 $js = Rep $js 'let e;try{e=await N()}catch(n){console.error("[AntiCensor] failed to load database:",n),Spicetify.showNotification(l.dbError);return}' 'let e={tracks:{}};try{let legacy=await Promise.race([N(),new Promise(resolve=>setTimeout(resolve,1500))]);if(legacy?.tracks)e=legacy}catch(err){console.warn("[AntiCensor] Using embedded index",err)}'
 
 # контроль сборки
-foreach ($need in 'function release() {', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'audio.muted=!!USER_MUTED', 'data-ac-replacement', 'window.__AC_UI=1', 'setRepAudioVolume(') {
+foreach ($need in 'function release(preserveRetry=false) {', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'audio.muted=!!USER_MUTED', 'data-ac-replacement', 'window.__AC_UI=1', 'setRepAudioVolume(') {
   if (-not $js.Contains($need)) { throw "patch missing: $need" }
 }
 if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
