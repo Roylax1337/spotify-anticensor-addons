@@ -127,22 +127,58 @@ function Get-StoreSpotify {
   @(Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction Stop)
 }
 
-function Stop-SpotifyForMigration {
-  $session = (Get-Process -Id $PID).SessionId
-  $running = @(Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
-  foreach ($p in $running) {
-    if ($p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() }
-  }
-  if ($running.Count) { Start-Sleep -Seconds 2 }
-  Get-Process -Name Spotify -ErrorAction SilentlyContinue |
-    Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction Stop
-  for ($i = 0; $i -lt 20; $i++) {
-    if (-not (Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })) { return }
-    Start-Sleep -Milliseconds 250
-  }
-  throw 'Spotify не удалось закрыть. Резервное копирование/перенос остановлены.'
+function Get-CurrentSessionSpotifyProcesses {
+  $sessionId = (Get-Process -Id $PID -ErrorAction Stop).SessionId
+  @(Get-Process -Name Spotify -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $sessionId })
 }
 
+function Stop-Spotify {
+  $running = @(Get-CurrentSessionSpotifyProcesses)
+  if (-not $running.Count) {
+    Say 'Spotify не запущен — закрытие не требуется.'
+    return
+  }
+
+  Say "Найден запущенный Spotify ($($running.Count) процессов). Запрашиваю штатное закрытие…"
+  foreach ($p in $running) {
+    try {
+      if ($p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() }
+    } catch {
+      Warn "Не удалось отправить запрос закрытия Spotify (PID $($p.Id)): $($_.Exception.Message)"
+    }
+  }
+
+  # Spotify may keep helper processes alive after its main window closes.
+  $deadline = [DateTime]::UtcNow.AddSeconds(10)
+  while ($running.Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 250
+    $running = @(Get-CurrentSessionSpotifyProcesses)
+  }
+
+  if ($running.Count -gt 0) {
+    Warn 'Spotify не закрылся за 10 секунд. Завершаю оставшиеся процессы принудительно…'
+    foreach ($p in $running) {
+      try {
+        Stop-Process -Id $p.Id -Force -ErrorAction Stop
+      } catch {
+        Warn "Не удалось завершить Spotify (PID $($p.Id)): $($_.Exception.Message)"
+      }
+    }
+
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($running.Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+      Start-Sleep -Milliseconds 250
+      $running = @(Get-CurrentSessionSpotifyProcesses)
+    }
+  }
+
+  if ($running.Count -gt 0) {
+    $pids = ($running | ForEach-Object { $_.Id }) -join ', '
+    throw "Не удалось закрыть Spotify. Оставшиеся PID: $pids. Закройте приложение вручную и повторите установку."
+  }
+  Say 'Spotify полностью закрыт.'
+}
 function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
   if (-not (Test-Path -LiteralPath $source -PathType Container)) { return }
   if ((Get-Item -LiteralPath $source -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -258,14 +294,14 @@ if ($spot) {
       throw 'Подпись установщика Spotify недействительна или принадлежит неизвестному издателю.'
     }
     if ($storePackages.Count -eq 1) {
-      Stop-SpotifyForMigration
+      Stop-Spotify
       $storeBackup = Backup-StoreSpotify $storePackages[0]
       # Do not remove anything if the registered package changed during the backup.
       $current = @(Get-StoreSpotify)
       if ($current.Count -ne 1 -or $current[0].PackageFullName -ne $storePackages[0].PackageFullName) {
         throw 'Пакет Spotify изменился во время резервного копирования. Повторите установку.'
       }
-      Stop-SpotifyForMigration
+      Stop-Spotify
       Say 'Удаляю Spotify Store только для текущего пользователя…'
       Remove-AppxPackage -Package $current[0].PackageFullName -ErrorAction Stop
       if (@(Get-StoreSpotify).Count -ne 0) { throw 'Пакет Spotify Store всё ещё зарегистрирован.' }
@@ -314,7 +350,7 @@ if ($spot -and -not (Test-ClientReady)) {
 
 if ($storeBackup) {
   try {
-    Stop-SpotifyForMigration
+    Stop-Spotify
     Restore-StorePreferences $storeBackup $prefs
   } catch { Warn "Настройки не перенесены автоматически: $($_.Exception.Message). Резервная копия: $storeBackup" }
 }
@@ -401,12 +437,13 @@ function Set-Ini([string]$section, [string]$key, [string]$value) {
 $command = 'apply'
 if (-not $NoApply) {
   Say 'Готовлю Spicetify…'
-  Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
-  Start-Sleep -Seconds 3
   if (Get-ChildItem -LiteralPath $apps -File -Filter '*.spa' | Select-Object -First 1) {
     $command = 'auto'
   }
 }
+
+# Close Spotify before replacing its extension or changing Spicetify configuration.
+Stop-Spotify
 
 # --- установка проверенной сборки ---
 $iniExisted = Test-Path $ini
