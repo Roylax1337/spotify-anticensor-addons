@@ -38,6 +38,8 @@ function harness() {
       }
     },
     acAutomatic: true,
+    acIssue: "",
+    acState: "",
     v: () => track,
     isNoSwap: () => false,
     swapUrl: () => url,
