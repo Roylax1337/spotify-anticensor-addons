@@ -9,8 +9,9 @@ const native = fs.readFileSync(path.join(__dirname, "native-playback.js"), "utf8
 const playback = fs.readFileSync(path.join(__dirname, "playback.js"), "utf8");
 const bundle = fs.readFileSync(path.join(root, "extensions", "AntiCensor.js"), "utf8");
 
-assert.ok(bundle.includes(native), "generated extension must embed native-playback.js");
-assert.ok(bundle.includes(playback), "generated extension must embed playback.js");
+const normalize = value => value.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+assert.ok(normalize(bundle).includes(normalize(native)), "generated extension must embed native-playback.js");
+assert.ok(normalize(bundle).includes(normalize(playback)), "generated extension must embed playback.js");
 new vm.Script(bundle, { filename: "extensions/AntiCensor.js" });
 
 function harness() {
