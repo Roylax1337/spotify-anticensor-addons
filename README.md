@@ -94,7 +94,7 @@ AntiCensor Add-ons — проект для Spotify Desktop: каталог за�
 ```powershell
 $installerUrl = 'https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/9c7cbc63a6e837b99af6b7090a30301e17881899/tools/install.ps1'
 $installerSha256 = '5425ACCC90E3884F7FCDB9CEB4CC17B706C19DE17231AF95217980D13DAE73CC'
-$installerPath = Join-Path $env:TEMP 'AntiCensor-install.ps1'
+$installerPath = Join-Path $env:TEMP ("AntiCensor-install-" + [guid]::NewGuid().ToString('N') + '.ps1')
 $installerArgs = @() # Для явного согласия на миграцию Store укажите @('-MigrateStore')
 
 try {
