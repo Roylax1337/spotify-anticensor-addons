@@ -81,7 +81,7 @@ function acCancelRetry() {
 }
 function acScheduleRetry(code,url,id) {
   const max=acRetryLimits[code];
-  if (!max || !url || !acAutomatic || !acSignal) return;
+  if (!max || !url || !acAutomatic || !acSignal) { acCancelRetry(); return; }
   const key=id+"|"+url;
   if (acRetryKey!==key) {
     acCancelRetry();
@@ -89,6 +89,7 @@ function acScheduleRetry(code,url,id) {
   }
   clearTimeout(acRetryTimer);
   if (acRetryCount>=max) {
+    acRetryTimer=0;
     acIssue=code;
     acState=acFailures[code] || "Подмена недоступна";
     paintSwap();
