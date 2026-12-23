@@ -606,7 +606,7 @@ function paintSyncPill(){
     acSyncAnchor=bar;
     acSyncStyle={position:bar.style.position,overflow:bar.style.overflow};
   }
-  if(!bar.style.position)bar.style.position="relative";
+  if(window.getComputedStyle&&window.getComputedStyle(bar).position==="static")bar.style.position="relative";
   bar.style.overflow="visible";
   if(rect.width<120||rect.height<10||rect.top<24||window.innerWidth<650){
     pill.style.display="none";
