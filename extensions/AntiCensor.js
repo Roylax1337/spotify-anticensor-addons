@@ -470,6 +470,80 @@ function makeSwap(){
    var rms=makeRms();if(rms)host.insertBefore(rms,play||sh);host.insertBefore(b,play?play.nextSibling:sh);
    SWAP=b;return b;
 }
+var acSyncAnchor=null,acSyncStyle=null;
+function removeAcSyncPill(){
+  var pill=document.getElementById("ac-sync-pill");
+  if(pill)pill.remove();
+  if(acSyncAnchor&&acSyncAnchor.isConnected&&acSyncStyle){
+    acSyncAnchor.style.position=acSyncStyle.position;
+    acSyncAnchor.style.overflow=acSyncStyle.overflow;
+  }
+  acSyncAnchor=null;acSyncStyle=null;
+}
+function paintSyncPill(){
+  var bar=document.querySelector('[data-testid="volume-bar"]');
+  var id=v(),available=!!(bar&&id&&swapUrl()&&!isNoSwap(id));
+  if(!available){removeAcSyncPill();return}
+  var rect=bar.getBoundingClientRect();
+  var pill=document.getElementById("ac-sync-pill");
+  if(!pill){
+    pill=document.createElement("div");
+    pill.id="ac-sync-pill";
+    pill.setAttribute("role","status");
+    pill.setAttribute("aria-live","polite");
+    pill.style.cssText="position:absolute;z-index:30;right:0;bottom:calc(100% + 6px);display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:min(170px,calc(100vw - 24px));height:22px;padding:0 9px;border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(24,24,24,.96);color:#fff;font:600 10px/1 SpotifyCircular,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:auto;user-select:none;transition:opacity .12s";
+    var dot=document.createElement("span");
+    dot.setAttribute("data-ac-sync-dot","");
+    dot.style.cssText="display:block;flex:none;width:7px;height:7px;border-radius:50%;background:#b3b3b3";
+    var label=document.createElement("span");
+    label.setAttribute("data-ac-sync-label","");
+    label.style.cssText="display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+    pill.appendChild(dot);pill.appendChild(label);
+  }
+  if(pill.parentElement!==bar)bar.appendChild(pill);
+  if(acSyncAnchor!==bar){
+    if(acSyncAnchor&&acSyncAnchor.isConnected&&acSyncStyle){
+      acSyncAnchor.style.position=acSyncStyle.position;
+      acSyncAnchor.style.overflow=acSyncStyle.overflow;
+    }
+    acSyncAnchor=bar;
+    acSyncStyle={position:bar.style.position,overflow:bar.style.overflow};
+  }
+  if(!bar.style.position)bar.style.position="relative";
+  bar.style.overflow="visible";
+  if(rect.width<120||rect.height<10||rect.top<24||window.innerWidth<650){
+    pill.style.display="none";
+    return;
+  }
+  pill.style.display="inline-flex";
+  var label=pill.querySelector("[data-ac-sync-label]");
+  var dot=pill.querySelector("[data-ac-sync-dot]");
+  var state=String(acState||"Spotify"),text="Автоподмена",color="#b3b3b3";
+  if(state==="Подмена"){text="Подмена активна";color="#1ed760"}
+  else if(state==="Синхронизация"){text="Синхронизация";color="#6cb6ff"}
+  else if(state==="Загрузка"){text="Загрузка замены";color="#6cb6ff"}
+  else if(state==="Переключение"){text="Переключение";color="#6cb6ff"}
+  else if(/^Повтор/.test(state)){
+    var retry=state.match(/через\s+(\d+)\s+с/);
+    text=retry?"Повтор через "+retry[1]+" с":"Повтор";
+    color="#f0b45a";
+  }else if(/Пауза|Буферизация|Ожидание/.test(state)){
+    text=/Пауза/.test(state)?"Пауза":/Буферизация/.test(state)?"Буферизация":"Ожидание";
+    color="#f0b45a";
+  }else if(acIssue){
+    text="Сбой синхры";color="#ef6b6b";
+  }else if(!acAutomatic&&!r){
+    text="Spotify";color="#b3b3b3";
+  }
+  var compact=window.innerWidth<900||rect.width<170;
+  label.textContent=compact?"":text;
+  dot.style.backgroundColor=color;
+  pill.style.borderColor=color+"66";
+  pill.dataset.state=state;
+  var reason=acIssue&&acFailures[acIssue]?" · "+acFailures[acIssue]:"";
+  var title="AntiCensor · "+state+reason;
+  if(pill.title!==title){pill.title=title;pill.setAttribute("aria-label",title)}
+}
 var acLastPaint="";
 function paintSwap(){
   if(acLastPaint!==acState){
@@ -477,6 +551,7 @@ function paintSwap(){
     window.dispatchEvent(new Event("anticensor:playback"));
   }
   paintSettingsActions();
+  paintSyncPill();
   var prefs=acPrefs(),play=document.querySelector('[data-testid="control-button-playpause"]'),rms=makeRms();
   if(rms&&play&&play.parentElement&&rms.parentElement!==play.parentElement)play.parentElement.insertBefore(rms,play);
   if(!prefs.showEXPLT){if(SWAP){SWAP.remove();SWAP=null}return}
