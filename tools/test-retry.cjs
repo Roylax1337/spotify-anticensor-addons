@@ -127,10 +127,10 @@ function harness() {
   const h = harness();
   h.context.acScheduleRetry("source", h.url, "spotify-track-1");
   assert.equal(h.timers.size, 0);
-  h.context.acAutomatic = false;
+  h.context.acSignal = false;
   h.context.acScheduleRetry("offline", h.url, "spotify-track-1");
   assert.equal(h.timers.size, 0);
-  h.context.acAutomatic = true;
+  h.context.acSignal = true;
   h.context.acScheduleRetry("offline", h.url, "spotify-track-1");
   h.context.acCancelRetry();
   assert.equal(h.timers.size, 0);
