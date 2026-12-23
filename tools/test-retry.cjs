@@ -134,6 +134,11 @@ function harness() {
   h.context.acScheduleRetry("offline", h.url, "spotify-track-1");
   h.context.acCancelRetry();
   assert.equal(h.timers.size, 0);
+  h.context.acAutomatic = false; // manual start: retry the active session even with auto-next disabled
+  h.context.acScheduleRetry("offline", h.url, "spotify-track-1");
+  assert.equal(h.timers.size, 1);
+  h.context.acCancelRetry();
+  h.context.acAutomatic = true;
   h.context.acScheduleRetry("offline", h.url, "spotify-track-1");
   h.setTrack("spotify-track-2");
   h.fireNext();
