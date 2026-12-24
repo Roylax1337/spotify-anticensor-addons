@@ -92,7 +92,7 @@ AntiCensor Add-ons — проект для Spotify Desktop: каталог за�
 **Для сверки по звуку** откройте PowerShell и выполните команду ниже. Она скачивает установщик из закреплённого commit, проверяет его SHA-256 и только после успешной проверки запускает. Установщик при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
 
 ```powershell
-irm https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/e0b7a9c4850d885fe00b2743ce40e8a3d65b8519/run.ps1 | iex
+irm https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/a2076b174a5bb63f1269a5282624b93c8f7279bf/run.ps1 | iex
 ```
 
 При обнаружении только Store-версии установщик запросит подтверждение миграции. Обычная версия Spotify, если найдена, не удаляется.
