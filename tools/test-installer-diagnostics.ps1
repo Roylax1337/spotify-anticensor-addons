@@ -21,7 +21,7 @@ if ($installerText -notmatch '(?s)if\s*\(\$NoBackup\)\s*\{\s*Warn[^}]*\}\s*else\
 if ($installerText -match "'/TEE'") {
   throw 'Robocopy verbose file output must stay in the local log, not flood the PowerShell console.'
 }
-if ($installerText -notmatch "'/UNILOG\+:\\\$log'") {
+if ($installerText -notmatch '"/UNILOG\+:\$log"') {
   throw 'Robocopy must retain its full local diagnostic log.'
 }
 
