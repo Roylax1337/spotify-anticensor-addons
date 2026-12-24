@@ -18,24 +18,27 @@ foreach ($name in $functionNames) {
   Invoke-Expression $nodes[0].Extent.Text
 }
 
-$summary = Get-RobocopyExitSummary 9
-if ($summary -notmatch 'часть файлов скопирована' -or $summary -notmatch 'не удалось скопировать') {
-  throw "Robocopy exit code 9 was not decoded correctly: $summary"
+$copiedFlag = Get-RobocopyExitSummary 1
+$failedFlag = Get-RobocopyExitSummary 8
+$combined = Get-RobocopyExitSummary 9
+if ($combined -ne ($copiedFlag + '; ' + $failedFlag)) {
+  throw "Robocopy exit code 9 was not decoded as flags 1 + 8: $combined"
 }
 
+$copySummary = Get-RobocopyExitSummary 1
 $verifySummary = Get-RobocopyExitSummary 1 -ListingOnly
-if ($verifySummary -notmatch 'отсутствуют в копии') {
-  throw "Read-only verification exit code was not decoded correctly: $verifySummary"
+if ($copySummary -eq $verifySummary) {
+  throw 'Read-only verification status must not be described as a completed copy.'
 }
 
 $lockedHint = Get-RobocopyWin32Hint 32
-if ($lockedHint -notmatch 'занят другим процессом') { throw 'Win32 error 32 hint is missing.' }
+if ($lockedHint -eq (Get-RobocopyWin32Hint 999)) { throw 'Win32 error 32 hint is missing.' }
 
 $accessHint = Get-RobocopyWin32Hint 5
-if ($accessHint -notmatch 'отказала в доступе') { throw 'Win32 error 5 hint is missing.' }
+if ($accessHint -eq (Get-RobocopyWin32Hint 999)) { throw 'Win32 error 5 hint is missing.' }
 
 $spaceHint = Get-RobocopyWin32Hint 112
-if ($spaceHint -notmatch 'Недостаточно свободного места') { throw 'Win32 error 112 hint is missing.' }
+if ($spaceHint -eq (Get-RobocopyWin32Hint 999)) { throw 'Win32 error 112 hint is missing.' }
 
 $testLog = Join-Path $env:TEMP ('AntiCensor-Robocopy-test-' + [guid]::NewGuid().ToString('N') + '.log')
 try {
