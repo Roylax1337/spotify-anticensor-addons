@@ -1,9 +1,10 @@
 ﻿# Установщик AntiCensor Add-ons: Spotify, Spicetify, расширения и индекс.
 # Запускается напрямую из PowerShell от текущего пользователя.
-# Параметры: -MigrateStore -SkipSpotify -SkipSpicetify -NoLaunch -NoApply -NoPause
+# Параметры: -MigrateStore -NoBackup -SkipSpotify -SkipSpicetify -NoLaunch -NoApply -NoPause
 param(
   [switch]$SkipSpotify,
   [switch]$MigrateStore,
+  [switch]$NoBackup,
   [switch]$SkipSpicetify,
   [switch]$NoLaunch,
   [switch]$NoStartup,
@@ -299,7 +300,9 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
     throw "Неожиданная ссылка в корне данных: $source"
   }
 
-  $baseOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP','/TEE',"/UNILOG+:$log")
+  # Keep Robocopy's verbose file list in the local diagnostic log, not in the console.
+  # Show-RobocopyFailure prints the actionable error details if a pass fails.
+  $baseOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP',"/UNILOG+:$log")
   $attempts = @(
     @{ Name = 'обычная'; RetryOptions = @('/R:2','/W:2') },
     @{ Name = 'повторная, с возобновлением'; RetryOptions = @('/Z','/R:3','/W:2') }
@@ -335,6 +338,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
       Warn 'В резервной копии есть дополнительные старые файлы. Они сохранены; файлы источника скопированы и совпадают.'
     }
     $backupVerified = $true
+    Say "Каталог скопирован и проверен: $source"
     break
   }
 
@@ -426,7 +430,12 @@ if ($spot) {
   if ($storePackages.Count -gt 1) { Die 'Найдено несколько пакетов Spotify Store. Миграция остановлена.' }
   if ($storePackages.Count -eq 1) {
     Warn 'Найден Spotify из Microsoft Store. Для Spicetify нужен обычный Spotify.'
-    Warn 'Будут сохранены локальные данные, затем удалён только пакет Spotify текущего пользователя. Может потребоваться вход и повторная загрузка офлайн-треков.'
+    if ($NoBackup) {
+      Warn 'Выбран режим -NoBackup: данные Store не копируются. Локальные настройки, сессия и офлайн-загрузки не будут защищены резервной копией.'
+    } else {
+      Warn 'Перед удалением будут скопированы локальные данные Store. Может потребоваться повторный вход и загрузка офлайн-треков.'
+    }
+    Warn 'Будет удалён только пакет Spotify текущего пользователя.'
     if (-not $MigrateStore) {
       if ($NoPause) { Die 'Для миграции без запроса явно укажите -MigrateStore.' }
       $answer = Read-Host 'Продолжить миграцию? [y/N]'
@@ -444,7 +453,11 @@ if ($spot) {
     }
     if ($storePackages.Count -eq 1) {
       Stop-Spotify
-      $storeBackup = Backup-StoreSpotify $storePackages[0]
+      if ($NoBackup) {
+        Warn 'Пропускаю резервное копирование данных Spotify Store по параметру -NoBackup.'
+      } else {
+        $storeBackup = Backup-StoreSpotify $storePackages[0]
+      }
       # Do not remove anything if the registered package changed during the backup.
       $current = @(Get-StoreSpotify)
       if ($current.Count -ne 1 -or $current[0].PackageFullName -ne $storePackages[0].PackageFullName) {
@@ -473,6 +486,9 @@ if ($spot) {
     $reason = $_.Exception.Message
     if ($storeBackup) {
       throw "$reason Резервная копия сохранена: $storeBackup. Повторите установку Desktop с spotify.com или переустановите Spotify из Microsoft Store. Автоматический откат регистрации Store не выполняется."
+    }
+    if ($NoBackup -and $storePackages.Count -eq 1) {
+      throw "$reason Режим -NoBackup: данные Store не копировались. Если пакет уже удалён, установите Spotify Desktop вручную с spotify.com или переустановите Spotify из Microsoft Store."
     }
     throw "$reason Миграция Store не выполнена; проверьте сообщение выше."
   } finally {
