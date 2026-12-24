@@ -4,8 +4,8 @@
   $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-  $installerUrl = 'https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/ee618e41b3e2512729c3b94510e19b1caa7d9f1b/tools/install.ps1'
-  $installerSha256 = 'BE72F87FEC7324F807D0C25CEDF6DD1E97DE3DB31158E740BC86516D450D95A7'
+  $installerUrl = 'https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/1dbd07b74ae3edf5ec3a43850384973ee947d355/tools/install.ps1'
+  $installerSha256 = '1260DA748FC4A300E67D489DB982226C1478789EEE6F09EA2D9BB4469BD273B4'
   $installerPath = Join-Path $env:TEMP ('AntiCensor-install-' + [guid]::NewGuid().ToString('N') + '.ps1')
 
   try {
