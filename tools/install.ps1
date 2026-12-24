@@ -179,13 +179,20 @@ function Stop-Spotify {
   }
   Say 'Spotify полностью закрыт.'
 }
-function Get-RobocopyExitSummary([int]$code) {
+function Get-RobocopyExitSummary([int]$code, [switch]$ListingOnly) {
   if ($code -eq 0) { return 'Изменений не требуется; ошибок копирования нет.' }
   $parts = @()
-  if (($code -band 1) -ne 0) { $parts += 'часть файлов скопирована' }
-  if (($code -band 2) -ne 0) { $parts += 'в папке назначения есть дополнительные файлы' }
-  if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
-  if (($code -band 8) -ne 0) { $parts += 'как минимум один файл не удалось скопировать' }
+  if ($ListingOnly) {
+    if (($code -band 1) -ne 0) { $parts += 'исходные файлы отсутствуют в копии или требуют обновления' }
+    if (($code -band 2) -ne 0) { $parts += 'в копии есть дополнительные файлы; они не удаляются' }
+    if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
+    if (($code -band 8) -ne 0) { $parts += 'ошибка чтения при проверке копии' }
+  } else {
+    if (($code -band 1) -ne 0) { $parts += 'часть файлов скопирована' }
+    if (($code -band 2) -ne 0) { $parts += 'в папке назначения есть дополнительные файлы' }
+    if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
+    if (($code -band 8) -ne 0) { $parts += 'как минимум один файл не удалось скопировать' }
+  }
   if (-not $parts.Count) { $parts += 'Robocopy вернул дополнительный или неизвестный статус' }
   return ($parts -join '; ')
 }
@@ -247,8 +254,9 @@ function Get-RobocopyDiagnostics([string]$log) {
   }
 }
 
-function Show-RobocopyFailure([string]$stage, [string]$source, [string]$destination, [int]$code, [string]$log, [switch]$Retrying) {
-  Warn "$stage. Код Robocopy: $code — $(Get-RobocopyExitSummary $code)"
+function Show-RobocopyFailure([string]$stage, [string]$source, [string]$destination, [int]$code, [string]$log, [switch]$Retrying, [switch]$ListingOnly) {
+  $summary = Get-RobocopyExitSummary $code -ListingOnly:$ListingOnly
+  Warn "$stage. Код Robocopy: $code — $summary"
   Write-Host "Источник: $source" -ForegroundColor DarkGray
   Write-Host "Куда копировалось: $destination" -ForegroundColor DarkGray
 
@@ -323,7 +331,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
   & robocopy.exe $source $destination @verifyOptions | Out-Host
   $verifyCode = $LASTEXITCODE
   if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
-    Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log
+    Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log -ListingOnly
     throw "Проверка резервной копии не пройдена. Исходные данные Store сохранены; копия: $destination"
   }
   if (($verifyCode -band 2) -ne 0) {
