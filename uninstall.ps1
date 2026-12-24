@@ -354,7 +354,7 @@ if ($needsApply) {
     if ($spicetifyExe) {
         if ($PSCmdlet.ShouldProcess($spicetifyExe, 'Выполнить spicetify apply')) {
             Write-Step 'Применяю оставшиеся расширения Spicetify…'
-            & $spicetifyExe apply
+            & $spicetifyExe --bypass-admin --no-restart apply
 
             if ($LASTEXITCODE -ne 0) {
                 Write-Warn "spicetify apply завершился с кодом $LASTEXITCODE. Конфиг и резервная копия сохранены; после проверки запустите вручную: spicetify apply"
