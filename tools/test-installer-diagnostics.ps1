@@ -69,4 +69,30 @@ try {
   Remove-Item -LiteralPath $testLog -Force -ErrorAction SilentlyContinue
 }
 
+$copyRoot = Join-Path $env:TEMP ('AntiCensor Robocopy Test-' + [guid]::NewGuid().ToString('N'))
+$copySource = Join-Path $copyRoot 'source'
+$copyTarget = Join-Path $copyRoot 'backup'
+$copyLog = Join-Path $copyRoot 'robocopy.log'
+try {
+  New-Item -ItemType Directory -Path $copySource -Force | Out-Null
+  Set-Content -LiteralPath (Join-Path $copySource 'sample.txt') -Value 'AntiCensor backup smoke test' -Encoding ASCII
+
+  $copyOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP','/TEE',"/UNILOG+:$copyLog",'/R:0','/W:0')
+  & robocopy.exe $copySource $copyTarget @copyOptions | Out-Host
+  $copyCode = $LASTEXITCODE
+  if ($copyCode -ge 8) { throw "Robocopy smoke copy failed with code $copyCode." }
+  if (-not (Test-Path -LiteralPath (Join-Path $copyTarget 'sample.txt') -PathType Leaf)) {
+    throw 'Robocopy smoke copy did not create the destination file.'
+  }
+
+  $verifyOptions = $copyOptions + @('/L')
+  & robocopy.exe $copySource $copyTarget @verifyOptions | Out-Host
+  $verifyCode = $LASTEXITCODE
+  if (($verifyCode -ge 8) -or (($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0)) {
+    throw "Robocopy smoke verification failed with code $verifyCode."
+  }
+} finally {
+  Remove-Item -LiteralPath $copyRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host 'Robocopy diagnostic tests passed.'
