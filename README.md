@@ -92,30 +92,10 @@ AntiCensor Add-ons — проект для Spotify Desktop: каталог за�
 **Для сверки по звуку** откройте PowerShell и выполните команду ниже. Она скачивает установщик из закреплённого commit, проверяет его SHA-256 и только после успешной проверки запускает. Установщик при необходимости установит обычный Spotify и Spicetify, проверит связь с AntiCensor Sync и перезапустит клиент. Требуются Windows 11 x64 и Media Foundation. Бинарный файл модуля не подписан сертификатом издателя.
 
 ```powershell
-$installerUrl = 'https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/9c7cbc63a6e837b99af6b7090a30301e17881899/tools/install.ps1'
-$installerSha256 = '5425ACCC90E3884F7FCDB9CEB4CC17B706C19DE17231AF95217980D13DAE73CC'
-$installerPath = Join-Path $env:TEMP ("AntiCensor-install-" + [guid]::NewGuid().ToString('N') + '.ps1')
-$installerArgs = @()
-
-try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath
-    $actualSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
-    if ($actualSha256 -ne $installerSha256) {
-        throw 'Installer SHA-256 mismatch. Execution aborted.'
-    }
-
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath @installerArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "Installer exited with code $LASTEXITCODE."
-    }
-}
-finally {
-    Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
-}
+irm https://raw.githubusercontent.com/Roylax1337/spotify-anticensor-addons/e0b7a9c4850d885fe00b2743ce40e8a3d65b8519/run.ps1 | iex
 ```
 
-По умолчанию миграция Store запрашивает подтверждение. Для явного согласия без вопроса измените `$installerArgs = @()` на `$installerArgs = @('-MigrateStore')`.
+При обнаружении только Store-версии установщик запросит подтверждение миграции. Обычная версия Spotify, если найдена, не удаляется.
 
 **Spotify из Microsoft Store:** если обычный Desktop-клиент не найден, установщик предложит миграцию. Перед удалением пакета текущего пользователя он проверяет подпись официального установщика и создаёт проверяемую локальную резервную копию в `%LOCALAPPDATA%\AntiCensor\Backups`. При сбое тихой установки предусмотрен графический установщик. Повторный вход и скачивание офлайн-треков могут понадобиться; автоматический откат Store не предусмотрен. Подробнее — [INSTALL.md](INSTALL.md).
 
