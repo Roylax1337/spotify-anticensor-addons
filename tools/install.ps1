@@ -187,11 +187,13 @@ function Get-RobocopyExitSummary([int]$code, [switch]$ListingOnly) {
     if (($code -band 2) -ne 0) { $parts += 'в копии есть дополнительные файлы; они не удаляются' }
     if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
     if (($code -band 8) -ne 0) { $parts += 'ошибка чтения при проверке копии' }
+    if (($code -band 16) -ne 0) { $parts += 'критическая ошибка Robocopy; проверьте параметры и доступность путей' }
   } else {
     if (($code -band 1) -ne 0) { $parts += 'часть файлов скопирована' }
     if (($code -band 2) -ne 0) { $parts += 'в папке назначения есть дополнительные файлы' }
     if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
     if (($code -band 8) -ne 0) { $parts += 'как минимум один файл не удалось скопировать' }
+    if (($code -band 16) -ne 0) { $parts += 'критическая ошибка Robocopy; проверьте параметры и доступность путей' }
   }
   if (-not $parts.Count) { $parts += 'Robocopy вернул дополнительный или неизвестный статус' }
   return ($parts -join '; ')
@@ -323,7 +325,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
     & robocopy.exe $source $destination @verifyOptions | Out-Host
     $verifyCode = $LASTEXITCODE
 
-    if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
+    if (($verifyCode -ge 8) -or (($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0)) {
       Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log -Retrying:($i -lt ($attempts.Count - 1)) -ListingOnly
       if ($i -lt ($attempts.Count - 1)) { Start-Sleep -Seconds 2 }
       continue
