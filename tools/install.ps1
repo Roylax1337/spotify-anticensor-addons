@@ -300,7 +300,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
   for ($i = 0; $i -lt $attempts.Count; $i++) {
     Say "Резервное копирование ($($attempts[$i].Name), попытка $($i + 1)/$($attempts.Count))…"
     $copyOptions = $baseOptions + $attempts[$i].RetryOptions
-    & robocopy.exe $source $destination @copyOptions
+    & robocopy.exe $source $destination @copyOptions | Out-Host
     $copyCode = $LASTEXITCODE
 
     if ($copyCode -lt 8) {
@@ -320,7 +320,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
   # Extra destination files are retained: they may be leftovers from a retry and are not data loss.
   Say 'Проверяю полноту резервной копии…'
   $verifyOptions = $baseOptions + @('/R:0','/W:0','/L')
-  & robocopy.exe $source $destination @verifyOptions
+  & robocopy.exe $source $destination @verifyOptions | Out-Host
   $verifyCode = $LASTEXITCODE
   if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
     Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log
