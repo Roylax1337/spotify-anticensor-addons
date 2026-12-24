@@ -1,5 +1,23 @@
 name: Installer validation
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'tools/install.ps1'
+      - 'tools/test-installer-diagnostics.ps1'
+      - 'run.ps1'
+      - 'run-no-backup.ps1'
+      - 'tools/native-playback.js'
+      - 'tools/playback.js'
+      - 'tools/test-retry.cjs'
+      - 'native/**'
+      - '.gitattributes'
+      - 'tools/refresh.ps1'
+      - 'extensions/AntiCensor.js'
+      - 'README.md'
+      - 'INSTALL.md'
+      - '.github/workflows/installer-validation.yml'
   pull_request:
     paths:
       - 'tools/install.ps1'
