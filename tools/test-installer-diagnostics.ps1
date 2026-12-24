@@ -1,0 +1,57 @@
+$ErrorActionPreference = 'Stop'
+$installerPath = Join-Path $PSScriptRoot 'install.ps1'
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
+if ($errors.Count -gt 0) {
+  $errors | Format-List | Out-String | Write-Host
+  throw 'Installer PowerShell syntax is invalid.'
+}
+
+$functionNames = @('Get-RobocopyExitSummary','Get-RobocopyWin32Hint','Get-RobocopyDiagnostics')
+foreach ($name in $functionNames) {
+  $nodes = @($ast.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+  }, $true))
+  if ($nodes.Count -ne 1) { throw "Expected exactly one function named $name." }
+  Invoke-Expression $nodes[0].Extent.Text
+}
+
+$summary = Get-RobocopyExitSummary 9
+if ($summary -notmatch 'часть файлов скопирована' -or $summary -notmatch 'не удалось скопировать') {
+  throw "Robocopy exit code 9 was not decoded correctly: $summary"
+}
+
+$lockedHint = Get-RobocopyWin32Hint 32
+if ($lockedHint -notmatch 'занят другим процессом') { throw 'Win32 error 32 hint is missing.' }
+
+$accessHint = Get-RobocopyWin32Hint 5
+if ($accessHint -notmatch 'отказала в доступе') { throw 'Win32 error 5 hint is missing.' }
+
+$spaceHint = Get-RobocopyWin32Hint 112
+if ($spaceHint -notmatch 'Недостаточно свободного места') { throw 'Win32 error 112 hint is missing.' }
+
+$testLog = Join-Path $env:TEMP ('AntiCensor-Robocopy-test-' + [guid]::NewGuid().ToString('N') + '.log')
+try {
+  [IO.File]::WriteAllLines($testLog, [string[]]@(
+    'ERROR 32 (0x00000020) Copying File C:\Source\LocalState\prefs.db',
+    'The process cannot access the file because it is being used by another process.',
+    'ERROR 5 (0x00000005) Copying File C:\Source\LocalState\blocked.dat',
+    'Access is denied.',
+    '               Total    Copied   Skipped  Mismatch    FAILED    Extras'
+  ), [Text.Encoding]::Unicode)
+
+  $diagnostics = Get-RobocopyDiagnostics $testLog
+  if ($diagnostics.Win32Codes -notcontains 32 -or $diagnostics.Win32Codes -notcontains 5) {
+    throw 'Robocopy diagnostic parser did not collect native error codes.'
+  }
+  $errorText = $diagnostics.ErrorLines -join [Environment]::NewLine
+  if ($errorText -notmatch 'prefs\.db' -or $errorText -notmatch 'being used by another process') {
+    throw 'Robocopy diagnostic parser did not preserve the error line and its context.'
+  }
+} finally {
+  Remove-Item -LiteralPath $testLog -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host 'Robocopy diagnostic tests passed.'
