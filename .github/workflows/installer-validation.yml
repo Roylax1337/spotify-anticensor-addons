@@ -77,14 +77,17 @@ jobs:
           $readmeErrors = $null
           [System.Management.Automation.Language.Parser]::ParseInput($installCodeMatch.Groups[1].Value, [ref]$readmeTokens, [ref]$readmeErrors) | Out-Null
           if ($readmeErrors.Count) { $readmeErrors | Format-List; throw 'README PowerShell command parse failed' }
-          if ($installCodeMatch.Groups[1].Value -notmatch '^\s*irm https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/run\.ps1 \| iex\s*$') { throw 'README short PowerShell command is missing or not commit-pinned' }
+          if ($installCodeMatch.Groups[1].Value -notmatch '^\s*irm https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/run\.ps1 \| iex\s*$') { throw 'README backup command is missing or not commit-pinned' }
           $bootstrapCommit = $Matches[1]
-          if ($bootstrapCommit -notmatch '^[a-f0-9]{40}
+          if ($bootstrapCommit -notmatch '^[a-f0-9]{40}$') { throw 'Invalid bootstrap commit pin' }
+          if ($readme -notmatch 'irm https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/run-no-backup\.ps1 \| iex') { throw 'README no-backup PowerShell command is missing or not commit-pinned' }
+          if ($Matches[1] -ne $bootstrapCommit) { throw 'Backup and no-backup README commands must use the same verified bootstrap commit' }
           if (Test-Path 'install.bat') { throw 'Legacy batch installer must be removed' }
           if ($readme -match 'install\.bat' -or $installGuide -match 'install\.bat') { throw 'Documentation must not instruct users to use a batch installer' }
+
           $bootstrapTokens = $null
           $bootstrapErrors = $null
-          $bootstrapAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'run.ps1').Path, [ref]$bootstrapTokens, [ref]$bootstrapErrors)
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'run.ps1').Path, [ref]$bootstrapTokens, [ref]$bootstrapErrors) | Out-Null
           if ($bootstrapErrors.Count) { $bootstrapErrors | Format-List; throw 'PowerShell backup bootstrap parse failed' }
           $bootstrap = Get-Content -Raw 'run.ps1'
           if ($bootstrap -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'Pinned installer commit missing from backup bootstrap' }
@@ -105,7 +108,6 @@ jobs:
           if ($Matches[1] -ne $expected) { throw 'Backup and no-backup bootstraps must pin the same installer hash' }
           if ($noBackupBootstrap -notmatch 'Get-FileHash -LiteralPath \$installerPath -Algorithm SHA256') { throw 'No-backup bootstrap hash verification missing' }
           if ($noBackupBootstrap -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath -NoBackup') { throw 'No-backup bootstrap does not pass -NoBackup to the installer' }
-
           $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
           if ($actual -ne $expected) { throw 'Bootstrap installer SHA-256 does not match tools/install.ps1' }
           $installer = Get-Content -Raw 'tools/install.ps1'
