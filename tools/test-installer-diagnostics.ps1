@@ -9,6 +9,22 @@ if ($errors.Count -gt 0) {
 }
 
 $functionNames = @('Get-RobocopyExitSummary','Get-RobocopyWin32Hint','Get-RobocopyDiagnostics')
+
+$parameterNames = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+if ($parameterNames -notcontains 'NoBackup') {
+  throw 'Installer is missing the explicit -NoBackup option.'
+}
+$installerText = [IO.File]::ReadAllText($installerPath)
+if ($installerText -notmatch '(?s)if\s*\(\$NoBackup\)\s*\{\s*Warn[^}]*\}\s*else\s*\{\s*\$storeBackup\s*=\s*Backup-StoreSpotify') {
+  throw 'The -NoBackup branch must skip Store data backup while the default branch keeps it.'
+}
+if ($installerText -match "'/TEE'") {
+  throw 'Robocopy verbose file output must stay in the local log, not flood the PowerShell console.'
+}
+if ($installerText -notmatch "'/UNILOG\+:\\\$log'") {
+  throw 'Robocopy must retain its full local diagnostic log.'
+}
+
 foreach ($name in $functionNames) {
   $nodes = @($ast.FindAll({
     param($node)
@@ -77,10 +93,11 @@ try {
   New-Item -ItemType Directory -Path $copySource -Force | Out-Null
   Set-Content -LiteralPath (Join-Path $copySource 'sample.txt') -Value 'AntiCensor backup smoke test' -Encoding ASCII
 
-  $copyOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP','/TEE',"/UNILOG+:$copyLog",'/R:0','/W:0')
+  $copyOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP',"/UNILOG+:$copyLog",'/R:0','/W:0')
   & robocopy.exe $copySource $copyTarget @copyOptions | Out-Host
   $copyCode = $LASTEXITCODE
   if ($copyCode -ge 8) { throw "Robocopy smoke copy failed with code $copyCode." }
+  if (-not (Test-Path -LiteralPath $copyLog -PathType Leaf)) { throw 'Robocopy did not write its local diagnostic log without /TEE.' }
   if (-not (Test-Path -LiteralPath (Join-Path $copyTarget 'sample.txt') -PathType Leaf)) {
     throw 'Robocopy smoke copy did not create the destination file.'
   }
