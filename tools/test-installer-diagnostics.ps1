@@ -23,6 +23,11 @@ if ($summary -notmatch 'часть файлов скопирована' -or $sum
   throw "Robocopy exit code 9 was not decoded correctly: $summary"
 }
 
+$verifySummary = Get-RobocopyExitSummary 1 -ListingOnly
+if ($verifySummary -notmatch 'отсутствуют в копии') {
+  throw "Read-only verification exit code was not decoded correctly: $verifySummary"
+}
+
 $lockedHint = Get-RobocopyWin32Hint 32
 if ($lockedHint -notmatch 'занят другим процессом') { throw 'Win32 error 32 hint is missing.' }
 
