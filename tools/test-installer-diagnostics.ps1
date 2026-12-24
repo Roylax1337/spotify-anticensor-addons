@@ -31,6 +31,11 @@ if ($copySummary -eq $verifySummary) {
   throw 'Read-only verification status must not be described as a completed copy.'
 }
 
+$fatalSummary = Get-RobocopyExitSummary 16
+if ($fatalSummary -eq (Get-RobocopyExitSummary 999)) {
+  throw 'Robocopy fatal exit code 16 must have an explicit diagnostic.'
+}
+
 $lockedHint = Get-RobocopyWin32Hint 32
 if ($lockedHint -eq (Get-RobocopyWin32Hint 999)) { throw 'Win32 error 32 hint is missing.' }
 
