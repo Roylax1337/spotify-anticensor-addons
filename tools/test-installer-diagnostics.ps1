@@ -42,16 +42,18 @@ if ($spaceHint -eq (Get-RobocopyWin32Hint 999)) { throw 'Win32 error 112 hint is
 
 $testLog = Join-Path $env:TEMP ('AntiCensor-Robocopy-test-' + [guid]::NewGuid().ToString('N') + '.log')
 try {
+  $russianErrorWord = -join [char[]]@(0x041E,0x0428,0x0418,0x0411,0x041A,0x0410)
   [IO.File]::WriteAllLines($testLog, [string[]]@(
     'ERROR 32 (0x00000020) Copying File C:\Source\LocalState\prefs.db',
     'The process cannot access the file because it is being used by another process.',
     'ERROR 5 (0x00000005) Copying File C:\Source\LocalState\blocked.dat',
     'Access is denied.',
+    ($russianErrorWord + ' 123 (0x0000007B) Copying File C:\Source\LocalState\invalid-name.dat'),
     '               Total    Copied   Skipped  Mismatch    FAILED    Extras'
   ), [Text.Encoding]::Unicode)
 
   $diagnostics = Get-RobocopyDiagnostics $testLog
-  if ($diagnostics.Win32Codes -notcontains 32 -or $diagnostics.Win32Codes -notcontains 5) {
+  if ($diagnostics.Win32Codes -notcontains 32 -or $diagnostics.Win32Codes -notcontains 5 -or $diagnostics.Win32Codes -notcontains 123) {
     throw 'Robocopy diagnostic parser did not collect native error codes.'
   }
   $errorText = $diagnostics.ErrorLines -join [Environment]::NewLine
