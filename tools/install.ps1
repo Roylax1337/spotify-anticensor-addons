@@ -302,8 +302,7 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
     @{ Name = 'обычная'; RetryOptions = @('/R:2','/W:2') },
     @{ Name = 'повторная, с возобновлением'; RetryOptions = @('/Z','/R:3','/W:2') }
   )
-  $copySucceeded = $false
-  $copyCode = 16
+  $backupVerified = $false
 
   for ($i = 0; $i -lt $attempts.Count; $i++) {
     Say "Резервное копирование ($($attempts[$i].Name), попытка $($i + 1)/$($attempts.Count))…"
@@ -311,31 +310,34 @@ function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
     & robocopy.exe $source $destination @copyOptions | Out-Host
     $copyCode = $LASTEXITCODE
 
-    if ($copyCode -lt 8) {
-      $copySucceeded = $true
-      break
+    if ($copyCode -ge 8) {
+      Show-RobocopyFailure 'Robocopy не смог скопировать все файлы' $source $destination $copyCode $log -Retrying:($i -lt ($attempts.Count - 1))
+      if ($i -lt ($attempts.Count - 1)) { Start-Sleep -Seconds 2 }
+      continue
     }
 
-    Show-RobocopyFailure 'Robocopy не смог скопировать все файлы' $source $destination $copyCode $log -Retrying:($i -lt ($attempts.Count - 1))
-    if ($i -lt ($attempts.Count - 1)) { Start-Sleep -Seconds 2 }
+    # /L is read-only. Source files still missing or mismatched in the backup are fatal.
+    # Extra destination files are retained: they may be leftovers from a retry and are not data loss.
+    Say 'Проверяю полноту резервной копии…'
+    $verifyOptions = $baseOptions + @('/R:0','/W:0','/L')
+    & robocopy.exe $source $destination @verifyOptions | Out-Host
+    $verifyCode = $LASTEXITCODE
+
+    if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
+      Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log -Retrying:($i -lt ($attempts.Count - 1)) -ListingOnly
+      if ($i -lt ($attempts.Count - 1)) { Start-Sleep -Seconds 2 }
+      continue
+    }
+
+    if (($verifyCode -band 2) -ne 0) {
+      Warn 'В резервной копии есть дополнительные старые файлы. Они сохранены; файлы источника скопированы и совпадают.'
+    }
+    $backupVerified = $true
+    break
   }
 
-  if (-not $copySucceeded) {
-    throw "Резервное копирование не завершено. Частичная копия сохранена для диагностики: $destination"
-  }
-
-  # /L is read-only. Source files still missing or mismatched in the backup are fatal.
-  # Extra destination files are retained: they may be leftovers from a retry and are not data loss.
-  Say 'Проверяю полноту резервной копии…'
-  $verifyOptions = $baseOptions + @('/R:0','/W:0','/L')
-  & robocopy.exe $source $destination @verifyOptions | Out-Host
-  $verifyCode = $LASTEXITCODE
-  if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
-    Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log -ListingOnly
-    throw "Проверка резервной копии не пройдена. Исходные данные Store сохранены; копия: $destination"
-  }
-  if (($verifyCode -band 2) -ne 0) {
-    Warn 'В резервной копии есть дополнительные старые файлы. Они сохранены; файлы источника скопированы и совпадают.'
+  if (-not $backupVerified) {
+    throw "Резервная копия не прошла проверку после всех попыток. Частичная копия сохранена: $destination. Пакет Spotify Store и исходные данные не удалены."
   }
 }
 function Backup-StoreSpotify($package) {
