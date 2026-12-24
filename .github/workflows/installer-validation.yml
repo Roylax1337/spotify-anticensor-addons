@@ -5,6 +5,7 @@ on:
       - 'tools/install.ps1'
       - 'tools/test-installer-diagnostics.ps1'
       - 'run.ps1'
+      - 'run-no-backup.ps1'
       - 'tools/native-playback.js'
       - 'tools/playback.js'
       - 'tools/test-retry.cjs'
@@ -84,14 +85,27 @@ jobs:
           $bootstrapTokens = $null
           $bootstrapErrors = $null
           $bootstrapAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'run.ps1').Path, [ref]$bootstrapTokens, [ref]$bootstrapErrors)
-          if ($bootstrapErrors.Count) { $bootstrapErrors | Format-List; throw 'PowerShell bootstrap parse failed' }
+          if ($bootstrapErrors.Count) { $bootstrapErrors | Format-List; throw 'PowerShell backup bootstrap parse failed' }
           $bootstrap = Get-Content -Raw 'run.ps1'
-          if ($bootstrap -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'Pinned installer commit missing from bootstrap' }
+          if ($bootstrap -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'Pinned installer commit missing from backup bootstrap' }
           $installerCommit = $Matches[1]
-          if ($bootstrap -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'Installer SHA-256 missing from bootstrap' }
+          if ($bootstrap -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'Installer SHA-256 missing from backup bootstrap' }
           $expected = $Matches[1]
-          if ($bootstrap -notmatch 'Get-FileHash -LiteralPath \$installerPath -Algorithm SHA256') { throw 'Bootstrap hash verification missing' }
-          if ($bootstrap -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath') { throw 'Bootstrap does not invoke installer through PowerShell' }
+          if ($bootstrap -notmatch 'Get-FileHash -LiteralPath \$installerPath -Algorithm SHA256') { throw 'Backup bootstrap hash verification missing' }
+          if ($bootstrap -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath') { throw 'Backup bootstrap does not invoke installer through PowerShell' }
+
+          $noBackupTokens = $null
+          $noBackupErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'run-no-backup.ps1').Path, [ref]$noBackupTokens, [ref]$noBackupErrors) | Out-Null
+          if ($noBackupErrors.Count) { $noBackupErrors | Format-List; throw 'PowerShell no-backup bootstrap parse failed' }
+          $noBackupBootstrap = Get-Content -Raw 'run-no-backup.ps1'
+          if ($noBackupBootstrap -notmatch 'https://raw\.githubusercontent\.com/Roylax1337/spotify-anticensor-addons/([a-f0-9]{40})/tools/install\.ps1') { throw 'Pinned installer commit missing from no-backup bootstrap' }
+          if ($Matches[1] -ne $installerCommit) { throw 'Backup and no-backup bootstraps must pin the same installer commit' }
+          if ($noBackupBootstrap -notmatch '\$installerSha256 = ''([A-Fa-f0-9]{64})''') { throw 'Installer SHA-256 missing from no-backup bootstrap' }
+          if ($Matches[1] -ne $expected) { throw 'Backup and no-backup bootstraps must pin the same installer hash' }
+          if ($noBackupBootstrap -notmatch 'Get-FileHash -LiteralPath \$installerPath -Algorithm SHA256') { throw 'No-backup bootstrap hash verification missing' }
+          if ($noBackupBootstrap -notmatch '& powershell\.exe -NoProfile -ExecutionPolicy Bypass -File \$installerPath -NoBackup') { throw 'No-backup bootstrap does not pass -NoBackup to the installer' }
+
           $actual = (Get-FileHash 'tools/install.ps1' -Algorithm SHA256).Hash
           if ($actual -ne $expected) { throw 'Bootstrap installer SHA-256 does not match tools/install.ps1' }
           $installer = Get-Content -Raw 'tools/install.ps1'
@@ -112,9 +126,12 @@ jobs:
           if ($installer -notmatch 'AddSeconds\(10\)') { throw 'Spotify graceful shutdown timeout is missing' }
           $stopCalls = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Spotify'}, $true)
           if ($stopCalls.Count -lt 4) { throw 'Spotify shutdown is not checked at migration and install stages' }
-          if ($installer -notmatch "'/TEE'") { throw 'Robocopy console diagnostics (/TEE) are missing' }
+          if ($installer -match "'/TEE'") { throw 'Robocopy must not flood the console with every copied file' }
+          if ($installer -notmatch '"/UNILOG\+:\$log"') { throw 'Robocopy full local diagnostic logging is missing' }
+          if ($installer -notmatch '\[switch\]\$NoBackup') { throw 'Explicit -NoBackup migration option is missing' }
+          if ($installer -notmatch '(?s)if\s*\(\$NoBackup\)\s*\{\s*Warn[^}]*\}\s*else\s*\{\s*\$storeBackup\s*=\s*Backup-StoreSpotify') { throw 'Default backup and explicit no-backup migration branches are not wired correctly' }
           if ($installer -notmatch "'/Z'") { throw 'Robocopy restartable retry (/Z) is missing' }
           if ($installer -notmatch 'Get-RobocopyDiagnostics') { throw 'Robocopy failure details are not surfaced to the user' }
           if ($installer -notmatch 'verifyCode -band 1' -or $installer -notmatch 'verifyCode -band 4') { throw 'Backup completeness verification is missing' }
           if ($installer -notmatch 'Stop-Spotify\s+# ---') { throw 'Spotify is not closed before installer file changes' }
-          Write-Host 'Syntax, hashes, short PowerShell bootstrap, Store backup diagnostics and Spotify shutdown behavior validated. No applications installed or removed.'
+          Write-Host 'Syntax, hashes, backup/no-backup PowerShell bootstraps, Store migration diagnostics and Spotify shutdown behavior validated. No applications installed or removed.'
