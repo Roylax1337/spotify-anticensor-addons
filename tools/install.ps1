@@ -230,7 +230,7 @@ function Get-RobocopyDiagnostics([string]$log) {
         if ($tailLines.Count -ge 14) { $tailLines.RemoveAt(0) }
         $tailLines.Add($text)
 
-        if ($text -match '(?i)\b(?:ERROR|FEHLER)\s+(\d+)\b') {
+        if ($text -match '(?i)\b(?:ERROR|FEHLER|ОШИБКА|ОШИБКИ|ОШИБКУ)\s+(\d+)\b') {
           $contextRemaining = 2
           $nativeCode = [int]$Matches[1]
           if (-not $win32Codes.Contains($nativeCode)) { $win32Codes.Add($nativeCode) }
@@ -275,7 +275,7 @@ function Show-RobocopyFailure([string]$stage, [string]$source, [string]$destinat
       Write-Host "  $line" -ForegroundColor Red
     }
   } elseif ($details.TailLines.Count -gt 0) {
-    Warn 'Robocopy не записал строку ERROR/FEHLER. Последние строки его вывода:'
+    Warn 'Robocopy не записал строку ERROR/FEHLER/ОШИБКА. Последние строки его вывода:'
     foreach ($line in $details.TailLines) {
       Write-Host "  $line" -ForegroundColor DarkYellow
     }
