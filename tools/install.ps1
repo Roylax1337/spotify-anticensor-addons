@@ -179,20 +179,157 @@ function Stop-Spotify {
   }
   Say 'Spotify полностью закрыт.'
 }
+function Get-RobocopyExitSummary([int]$code) {
+  if ($code -eq 0) { return 'Изменений не требуется; ошибок копирования нет.' }
+  $parts = @()
+  if (($code -band 1) -ne 0) { $parts += 'часть файлов скопирована' }
+  if (($code -band 2) -ne 0) { $parts += 'в папке назначения есть дополнительные файлы' }
+  if (($code -band 4) -ne 0) { $parts += 'обнаружены несовпадающие файлы' }
+  if (($code -band 8) -ne 0) { $parts += 'как минимум один файл не удалось скопировать' }
+  if (-not $parts.Count) { $parts += 'Robocopy вернул дополнительный или неизвестный статус' }
+  return ($parts -join '; ')
+}
+
+function Get-RobocopyWin32Hint([int]$code) {
+  switch ($code) {
+    2    { return 'Файл исчез или изменился во время копирования. Повторная проверка покажет, удалось ли получить полную копию.' }
+    3    { return 'Исходная папка или путь изменились во время копирования.' }
+    5    { return 'Windows отказала в доступе. Возможны ограничения прав, антивирус или защита папок Windows. Запуск от администратора не гарантирует исправление.' }
+    32   { return 'Файл занят другим процессом. Spotify закрыт, но файл может удерживать фоновая задача Windows или другая программа.' }
+    33   { return 'Нарушена блокировка файла другим процессом. Закройте приложения, использующие данные Spotify, и повторите.' }
+    112  { return 'Недостаточно свободного места на диске, где хранится резервная копия.' }
+    123  { return 'Windows считает имя файла или путь недопустимым.' }
+    206  { return 'Слишком длинный путь или имя файла. Проверьте путь, указанный в строке ошибки.' }
+    995  { return 'Операция копирования была прервана. Повторная попытка может помочь, если прерывание было временным.' }
+    1117 { return 'Ошибка устройства ввода-вывода. Проверьте состояние диска и файловой системы Windows.' }
+    1314 { return 'Для доступа к файлу не хватило системных привилегий.' }
+    1392 { return 'Windows сообщает о повреждённом файле или каталоге. Не продолжайте миграцию до проверки диска.' }
+    default { return "Windows вернула код ошибки $code. Точный текст ошибки показан ниже, если он присутствует в выводе Robocopy." }
+  }
+}
+
+function Get-RobocopyDiagnostics([string]$log) {
+  $errorLines = New-Object 'System.Collections.Generic.List[string]'
+  $tailLines = New-Object 'System.Collections.Generic.List[string]'
+  $win32Codes = New-Object 'System.Collections.Generic.List[int]'
+  $contextRemaining = 0
+
+  if (Test-Path -LiteralPath $log -PathType Leaf) {
+    try {
+      foreach ($line in [IO.File]::ReadLines($log)) {
+        $text = $line.Trim()
+        if (-not $text) { continue }
+
+        if ($tailLines.Count -ge 14) { $tailLines.RemoveAt(0) }
+        $tailLines.Add($text)
+
+        if ($text -match '(?i)\b(?:ERROR|FEHLER)\s+(\d+)\b') {
+          $contextRemaining = 2
+          $nativeCode = [int]$Matches[1]
+          if (-not $win32Codes.Contains($nativeCode)) { $win32Codes.Add($nativeCode) }
+          if ($errorLines.Count -ge 24) { $errorLines.RemoveAt(0) }
+          $errorLines.Add($text)
+        } elseif ($contextRemaining -gt 0) {
+          if ($errorLines.Count -ge 24) { $errorLines.RemoveAt(0) }
+          $errorLines.Add($text)
+          $contextRemaining--
+        }
+      }
+    } catch {
+      $tailLines.Add("Не удалось прочитать журнал диагностики: $($_.Exception.Message)")
+    }
+  }
+
+  return [pscustomobject]@{
+    ErrorLines = @($errorLines.ToArray())
+    TailLines = @($tailLines.ToArray())
+    Win32Codes = @($win32Codes.ToArray())
+  }
+}
+
+function Show-RobocopyFailure([string]$stage, [string]$source, [string]$destination, [int]$code, [string]$log, [switch]$Retrying) {
+  Warn "$stage. Код Robocopy: $code — $(Get-RobocopyExitSummary $code)"
+  Write-Host "Источник: $source" -ForegroundColor DarkGray
+  Write-Host "Куда копировалось: $destination" -ForegroundColor DarkGray
+
+  if (($code -band 8) -ne 0) {
+    Warn 'Это код Robocopy, а не номер ошибки Windows. Никакие исходные данные из Store не удаляются.'
+  }
+
+  $details = Get-RobocopyDiagnostics $log
+  foreach ($nativeCode in $details.Win32Codes) {
+    Warn ("Код Windows " + $nativeCode + ": " + (Get-RobocopyWin32Hint $nativeCode))
+  }
+
+  if ($details.ErrorLines.Count -gt 0) {
+    Warn 'Подробности отказа из вывода Robocopy:'
+    foreach ($line in $details.ErrorLines) {
+      Write-Host "  $line" -ForegroundColor Red
+    }
+  } elseif ($details.TailLines.Count -gt 0) {
+    Warn 'Robocopy не записал строку ERROR/FEHLER. Последние строки его вывода:'
+    foreach ($line in $details.TailLines) {
+      Write-Host "  $line" -ForegroundColor DarkYellow
+    }
+  } else {
+    Warn 'Robocopy не оставил подробного текста ошибки. Проверьте свободное место и доступ к папкам.'
+  }
+
+  if ($log -and (Test-Path -LiteralPath $log -PathType Leaf)) {
+    Write-Host "Полный журнал сохранён локально: $log" -ForegroundColor DarkGray
+  }
+  if ($Retrying) {
+    Warn 'Сейчас будет ещё одна безопасная попытка. Файлы источника не удаляются.'
+  }
+}
+
 function Copy-StoreData([string]$source, [string]$destination, [string]$log) {
   if (-not (Test-Path -LiteralPath $source -PathType Container)) { return }
   if ((Get-Item -LiteralPath $source -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw "Неожиданная ссылка в корне данных: $source"
   }
-  $options = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/R:1','/W:1','/NP',"/UNILOG+:$log")
-  & robocopy.exe $source $destination @options | Out-Host
-  $code = $LASTEXITCODE
-  if ($code -ge 8) { throw "Ошибка резервного копирования Robocopy ($code): $source" }
-  # A read-only second pass must find no pending copies, extras or mismatches.
-  & robocopy.exe $source $destination @options /L | Out-Host
-  if ($LASTEXITCODE -ne 0) { throw "Проверка резервной копии не пройдена: $source" }
-}
 
+  $baseOptions = @('/E','/COPY:DAT','/DCOPY:DAT','/XJ','/XJD','/XJF','/NP','/FP','/TEE',"/UNILOG+:$log")
+  $attempts = @(
+    @{ Name = 'обычная'; RetryOptions = @('/R:2','/W:2') },
+    @{ Name = 'повторная, с возобновлением'; RetryOptions = @('/Z','/R:3','/W:2') }
+  )
+  $copySucceeded = $false
+  $copyCode = 16
+
+  for ($i = 0; $i -lt $attempts.Count; $i++) {
+    Say "Резервное копирование ($($attempts[$i].Name), попытка $($i + 1)/$($attempts.Count))…"
+    $copyOptions = $baseOptions + $attempts[$i].RetryOptions
+    & robocopy.exe $source $destination @copyOptions
+    $copyCode = $LASTEXITCODE
+
+    if ($copyCode -lt 8) {
+      $copySucceeded = $true
+      break
+    }
+
+    Show-RobocopyFailure 'Robocopy не смог скопировать все файлы' $source $destination $copyCode $log -Retrying:($i -lt ($attempts.Count - 1))
+    if ($i -lt ($attempts.Count - 1)) { Start-Sleep -Seconds 2 }
+  }
+
+  if (-not $copySucceeded) {
+    throw "Резервное копирование не завершено. Частичная копия сохранена для диагностики: $destination"
+  }
+
+  # /L is read-only. Source files still missing or mismatched in the backup are fatal.
+  # Extra destination files are retained: they may be leftovers from a retry and are not data loss.
+  Say 'Проверяю полноту резервной копии…'
+  $verifyOptions = $baseOptions + @('/R:0','/W:0','/L')
+  & robocopy.exe $source $destination @verifyOptions
+  $verifyCode = $LASTEXITCODE
+  if ((($verifyCode -band 1) -ne 0) -or (($verifyCode -band 4) -ne 0) -or (($verifyCode -band 8) -ne 0)) {
+    Show-RobocopyFailure 'Проверка резервной копии не пройдена' $source $destination $verifyCode $log
+    throw "Проверка резервной копии не пройдена. Исходные данные Store сохранены; копия: $destination"
+  }
+  if (($verifyCode -band 2) -ne 0) {
+    Warn 'В резервной копии есть дополнительные старые файлы. Они сохранены; файлы источника скопированы и совпадают.'
+  }
+}
 function Backup-StoreSpotify($package) {
   if ($package.PackageFamilyName -notmatch '^SpotifyAB\.SpotifyMusic_[a-z0-9]+$') {
     throw 'Неожиданное имя семейства пакета Spotify.'
